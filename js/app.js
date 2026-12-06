@@ -1,0 +1,345 @@
+/* 트레드밀 3D 걷기: 역 고르기 → 도보 경로 → 걸으면서 지도 조각을 받아 3D 거리를 세운다. */
+const API={
+  overpass:['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'],
+  osrm:'https://routing.openstreetmap.de/routed-foot/route/v1/driving/',
+  tilejson:'https://tiles.openfreemap.org/planet'
+};
+const REGIONS=[
+  {id:'sudo',name:'수도권',bb:[36.75,126.35,38.0,127.75]},
+  {id:'busan',name:'부산',bb:[35.0,128.75,35.45,129.3]},
+  {id:'daegu',name:'대구',bb:[35.65,128.35,36.05,128.85]},
+  {id:'gwangju',name:'광주',bb:[35.05,126.7,35.3,127.0]},
+  {id:'daejeon',name:'대전',bb:[36.25,127.25,36.45,127.5]}];
+
+/* ---------- state ---------- */
+const mon=new Date().getMonth();
+const S={goal:30,done:false,sp:4,kpl:1.19,inc:14,scene:'city',tod:'day',sea:mon<2||mon===11?'winter':mon<5?'spring':mon<8?'summer':'autumn',
+  bob:true,shd:true,back:true,run:false,t:0,d:0,el:0,st:0,dir:1,pos:0,region:'sudo'};
+const KEYS=['goal','sp','kpl','inc','tod','sea','bob','shd','back','dir','pos','region','t','d','el','st'];
+const store={get(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+{const o=store.get('tw3d')||{};for(const k of KEYS)if(k in o)S[k]=o[k]}
+const save=()=>{const o={};for(const k of KEYS)o[k]=S[k];store.set('tw3d',o)};
+const G=()=>S.inc/100;
+R.shadowMap.enabled=S.shd;sun.castShadow=S.shd;
+
+/* ---------- network ---------- */
+async function getJSON(url,opt,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||30000);
+  try{const r=await fetch(url,Object.assign({signal:c.signal},opt||{}));if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}}
+async function overpass(q){let last;for(const u of API.overpass){try{return await getJSON(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}},120000)}catch(e){last=e}}throw last}
+let TILEURL=null;
+async function tileUrl(){if(TILEURL)return TILEURL;const j=await getJSON(API.tilejson,null,20000);TILEURL=j.tiles[0];return TILEURL}
+async function getTile(x,y){const u=(await tileUrl()).replace('{z}',14).replace('{x}',x).replace('{y}',y);
+  const r=await fetch(u);if(r.status===204||r.status===404)return null;if(!r.ok)throw new Error('tile '+r.status);let buf=await r.arrayBuffer();
+  const b=new Uint8Array(buf);if(b[0]===0x1f&&b[1]===0x8b&&typeof DecompressionStream!=='undefined')buf=await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return mvtDecode(buf)}
+
+/* ---------- stations by region (OpenStreetMap route relations, cached) ---------- */
+const norm=n=>(n||'').replace(/\s*\(.*?\)\s*/g,'').replace(/역$/,'').trim();
+async function loadRegion(id){const reg=REGIONS.find(r=>r.id===id);const cached=store.get('tw3d-reg-'+id);
+  if(cached&&cached.v===2&&Date.now()-cached.t<30*864e5)return cached.lines;
+  const [s,w,n,e]=reg.bb;
+  const sel=`rel["route"~"^(subway|light_rail|monorail)$"](${s},${w},${n},${e});rel["route"="train"]["name"~"전철|호선|경전철"](${s},${w},${n},${e});`;
+  const q=`[out:json][timeout:150];(${sel})->.r;.r out body;node(r.r)[name];out;way(r.r)[name];out center;`;
+  const j=await overpass(q);const N=new Map(),W=new Map(),rels=[];
+  for(const el of j.elements){if(el.type==='node')N.set(el.id,el);else if(el.type==='way')W.set(el.id,el);else if(el.type==='relation')rels.push(el)}
+  const groups=new Map();
+  for(const r of rels){const t=r.tags||{};let label=(t.name||t.ref||'').split(/[:(]/)[0].trim();if(!label||/KTX|SRT|ITX|무궁화|새마을|누리로/.test(t.name||''))continue;
+    const st=[];for(const m of r.members||[]){if(!/^(stop|platform)/.test(m.role||''))continue;const el=m.type==='node'?N.get(m.ref):m.type==='way'?W.get(m.ref):null;if(!el||!el.tags)continue;
+      const nm=norm(el.tags['name:ko']||el.tags.name);if(!nm)continue;const lat=el.lat!=null?el.lat:el.center&&el.center.lat,lon=el.lon!=null?el.lon:el.center&&el.center.lon;if(lat==null)continue;
+      if(st.length&&st[st.length-1][0]===nm)continue;st.push([nm,+lat.toFixed(6),+lon.toFixed(6)])}
+    if(st.length<2)continue;const g=groups.get(label)||{name:label,colour:t.colour||'',st:[],extra:[]};
+    if(st.length>g.st.length){const old=g.st;g.st=st;for(const x of old)if(!g.st.some(y=>y[0]===x[0])&&!g.extra.some(y=>y[0]===x[0]))g.extra.push(x)}
+    else for(const x of st)if(!g.st.some(y=>y[0]===x[0])&&!g.extra.some(y=>y[0]===x[0]))g.extra.push(x);
+    if(!g.colour&&t.colour)g.colour=t.colour;groups.set(label,g)}
+  const lines=[...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'ko',{numeric:true}));
+  store.set('tw3d-reg-'+id,{v:2,t:Date.now(),lines});return lines}
+
+/* ---------- picker UI ---------- */
+const P={lines:null,line:null,field:'a',a:null,b:null,route:null};
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])}
+function openPicker(){$('pick').hidden=false;$('panel').hidden=true;document.body.classList.add('picking');renderRegions();
+  if(!P.lines)selectRegion(S.region);else renderLines()}
+function closePicker(){if(!RT){toast('먼저 걸을 구간을 골라 주세요',2500);return}$('pick').hidden=true;document.body.classList.remove('picking')}
+function renderRegions(){$('regs').innerHTML=REGIONS.map(r=>`<button data-reg="${r.id}" aria-pressed="${r.id===S.region}">${r.name}</button>`).join('');
+  $('regs').querySelectorAll('button').forEach(b=>b.onclick=()=>selectRegion(b.dataset.reg))}
+async function selectRegion(id){S.region=id;save();renderRegions();P.lines=null;P.line=null;
+  $('lines').innerHTML='';$('stlist').innerHTML='<p class="note">노선 정보를 받는 중… 처음 한 번은 10~30초 걸려요.</p>';
+  try{P.lines=await loadRegion(id);if(S.region!==id)return;P.line=P.lines[0]||null;renderLines()}
+  catch(e){$('stlist').innerHTML='<p class="note">노선 정보를 받지 못했어요. 인터넷 연결을 확인하고 지역을 다시 눌러 주세요. ('+esc(e.message)+')</p>'}}
+function renderLines(){if(!P.lines)return;
+  $('lines').innerHTML=P.lines.map((l,i)=>`<button data-li="${i}" aria-pressed="${l===P.line}" style="--lc:${esc(l.colour||'#8a96a0')}"><i></i>${esc(l.name)}</button>`).join('');
+  $('lines').querySelectorAll('button').forEach(b=>b.onclick=()=>{P.line=P.lines[+b.dataset.li];$('q').value='';renderLines()});
+  renderStations()}
+function renderStations(){const q=norm($('q').value);let rows;
+  if(q){const seen=new Map();for(const l of P.lines)for(const s of l.st.concat(l.extra))if(s[0].includes(q)){if(!seen.has(s[0]))seen.set(s[0],{s,ls:[]});seen.get(s[0]).ls.push(l)}
+    rows=[...seen.values()].slice(0,60).map(({s,ls})=>({s,c:ls[0].colour,sub:ls.map(l=>l.name).join(' · ')}))}
+  else if(P.line)rows=P.line.st.map(s=>({s,c:P.line.colour})).concat(P.line.extra.length?[{sep:'지선·기타 역'}]:[],P.line.extra.map(s=>({s,c:P.line.colour})));
+  else rows=[];
+  $('stlist').innerHTML=rows.length?'<ol class="map">'+rows.map(r=>r.sep?`<li class="sep">${r.sep}</li>`:`<li style="--lc:${esc(r.c||'#8a96a0')}"><button data-st="${esc(r.s[0])}" data-lat="${r.s[1]}" data-lon="${r.s[2]}" class="${P.a&&P.a.n===r.s[0]?'sa':P.b&&P.b.n===r.s[0]?'sb':''}"><i></i><span>${esc(r.s[0])}</span>${r.sub?`<small>${esc(r.sub)}</small>`:''}${P.a&&P.a.n===r.s[0]?'<em>출발</em>':P.b&&P.b.n===r.s[0]?'<em>도착</em>':''}</button></li>`).join('')+'</ol>':'<p class="note">'+(q?'그런 역을 찾지 못했어요.':'노선을 골라 주세요.')+'</p>';
+  $('stlist').querySelectorAll('button[data-st]').forEach(b=>b.onclick=()=>pickStation({n:b.dataset.st,lat:+b.dataset.lat,lon:+b.dataset.lon}))}
+function pickStation(st){P[P.field]=st;if(P.field==='a')P.field='b';showEnds();renderStations()}
+function showEnds(){$('ea').innerHTML='<span>출발역</span><b>'+(P.a?esc(P.a.n):'고르기')+'</b>';$('eb').innerHTML='<span>도착역</span><b>'+(P.b?esc(P.b.n):'고르기')+'</b>';
+  $('ea').setAttribute('aria-pressed',P.field==='a');$('eb').setAttribute('aria-pressed',P.field==='b');
+  $('pgo').disabled=!(P.a&&P.b&&P.a.n!==P.b.n);$('psum').textContent=P.a&&P.b&&P.a.n===P.b.n?'출발역과 도착역이 같아요.':''}
+$('ea').onclick=()=>{P.field='a';showEnds()};$('eb').onclick=()=>{P.field='b';showEnds()};
+$('q').addEventListener('input',renderStations);
+$('pclose').onclick=closePicker;
+$('pgo').onclick=async()=>{if(!(P.a&&P.b))return;$('pgo').disabled=true;$('psum').textContent='걷는 길을 찾는 중…';
+  try{const u=API.osrm+`${P.a.lon},${P.a.lat};${P.b.lon},${P.b.lat}?overview=full&geometries=geojson`;const j=await getJSON(u,null,30000);
+    if(!j.routes||!j.routes.length)throw new Error(j.code||'경로 없음');const r=j.routes[0];
+    const coords=r.geometry.coordinates.map(c=>[+c[0].toFixed(6),+c[1].toFixed(6)]);
+    const saved={a:P.a,b:P.b,coords,dist:r.distance};store.set('tw3d-route',saved);
+    S.dir=1;S.pos=0;save();$('pick').hidden=true;document.body.classList.remove('picking');setupRoute(saved);
+    const kmh=S.sp*S.kpl;toast(`${P.a.n} → ${P.b.n} 걷는 길 ${(r.distance/1000).toFixed(1)}km · 지금 속도로 약 ${fmtMin(r.distance/1000/kmh*60)}`,6000)}
+  catch(e){$('psum').textContent='길을 찾지 못했어요. 잠시 뒤 다시 눌러 주세요. ('+e.message+')'}
+  finally{$('pgo').disabled=false}};
+const fmtMin=m=>m>=60?Math.floor(m/60)+'시간 '+Math.round(m%60)+'분':Math.round(m)+'분';
+
+/* ---------- route geometry & streaming ---------- */
+let RT=null;               // current route
+const STEP=3;              // metres between route samples
+let O={lat:0,lon:0},KX=1,KZ=110574;
+const toLocal=(lon,lat)=>[(lon-O.lon)*KX,-(lat-O.lat)*KZ];
+const toLL=(x,z)=>[O.lon+x/KX,O.lat-z/KZ];
+const lon2t=lon=>(lon+180)/360*16384,lat2t=lat=>{const r=lat*PI/180;return(1-Math.log(Math.tan(r)+1/Math.cos(r))/PI)/2*16384};
+let ground=null;
+function setupRoute(saved){teardown();
+  const c=saved.coords;O={lon:c[0][0],lat:c[0][1]};KX=Math.cos(O.lat*PI/180)*111320;
+  let pts=c.map(p=>toLocal(p[0],p[1]));
+  // densify to STEP metres
+  const F0=frameOf(pts),L=F0[F0.length-1].s,n=Math.max(2,Math.floor(L/STEP)+1),dense=[];
+  for(let i=0;i<n;i++){const a=atF(F0,Math.min(L,i*STEP));dense.push([a.x,a.z])}
+  for(let k=0;k<2;k++)for(let i=1;i<dense.length-1;i++){dense[i]=[(dense[i-1][0]+2*dense[i][0]+dense[i+1][0])/4,(dense[i-1][1]+2*dense[i][1]+dense[i+1][1])/4]}
+  const F=frameOf(dense),N=F.length,len=F[N-1].s;
+  RT={saved,F,N,len,w:new Float32Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
+    tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),loadingN:0,builtN:0};
+  // corridor cells & tile plan
+  for(let i=0;i<N;i+=4){const p=F[i];
+    for(let a=-7;a<=7;a++)for(let b=-7;b<=7;b++){if(a*a+b*b>49)continue;RT.c50.add((Math.floor(p.x/50)+a)+','+(Math.floor(p.z/50)+b))}
+    for(let a=-5;a<=5;a++)for(let b=-5;b<=5;b++){if(a*a+b*b>25)continue;RT.c100.add((Math.floor(p.x/100)+a)+','+(Math.floor(p.z/100)+b))}}
+  for(let i=0;i<N;i++){const p=F[i],[lon,lat]=toLL(p.x,p.z);RT.tileOf[i]=(lon2t(lon)|0)+'/'+(lat2t(lat)|0);
+    if(i%8)continue;const [l0,t0]=toLL(p.x-480,p.z-480),[l1,t1]=toLL(p.x+480,p.z+480);
+    for(let tx=lon2t(l0)|0;tx<=(lon2t(l1)|0);tx++)for(let ty=lat2t(t0)|0;ty<=(lat2t(t1)|0);ty++){const k=tx+'/'+ty;let t=RT.tiles.get(k);
+      if(!t){t={k,x:tx,y:ty,minS:p.s,maxS:p.s,state:0,group:null};RT.tiles.set(k,t)}t.minS=Math.min(t.minS,p.s);t.maxS=Math.max(t.maxS,p.s)}}
+  if(!ground){ground=new THREE.Mesh(new THREE.PlaneGeometry(5000,5000),MT.ground);ground.rotation.x=-PI/2;ground.receiveShadow=true;scene.add(ground)}
+  if(S.pos>len)S.pos=0;yaw=null;camO=null;
+  const [A,B]=ends();$('rlabel').textContent=A+' → '+B;stats();marks();
+  people.forEach(p=>{p.visible=true;placeP(p,true)});CARS.forEach(k=>k.visible=false);
+  READY=false;$('go').disabled=true;loadStatus(true);
+  window.TW={S,RT}}
+function teardown(){if(!RT)return;for(const t of RT.tiles.values())dropGroup(t.group);for(const c of RT.chunks.values())dropGroup(c);RT=null}
+const ends=()=>{const s=RT.saved;return S.dir>0?[s.a.n,s.b.n]:[s.b.n,s.a.n]};
+const pathS=()=>RT?(S.dir>0?S.pos:RT.len-S.pos):0;
+
+/* job queue: one builder at a time, sliced so walking never stutters */
+const JOBS=[];let jobRunning=false;
+function job(fn){JOBS.push(fn);if(!jobRunning)runJobs()}
+async function runJobs(){jobRunning=true;while(JOBS.length){const fn=JOBS.shift();try{await fn()}catch(e){console.error(e)}}jobRunning=false}
+let sliceT=0;const slice=async()=>{if(performance.now()-sliceT>7){await new Promise(r=>setTimeout(r,0));sliceT=performance.now()}};
+
+const RW={motorway:20,trunk:16,primary:14,secondary:11,tertiary:9,minor:6,service:4,busway:7,track:3,path:2.4};
+const VEH=new Set(['motorway','trunk','primary','secondary','tertiary','minor','service','busway']);
+async function loadTile(t){t.state=1;RT.loadingN++;const rt=RT;
+  let layers=null;try{layers=await getTile(t.x,t.y)}catch(e){console.warn(e);if(RT===rt){t.state=0;RT.loadingN--;t.retry=performance.now()+4000}return}
+  if(RT!==rt)return;
+  job(async()=>{if(RT!==rt)return;sliceT=performance.now();beginBuild();RNG=mulberry(t.x*7919+t.y);
+    if(layers)await buildTile(t,layers);const g=endBuild();
+    if(RT!==rt||t.state!==1){dropGroup(g);return}
+    t.group=g;scene.add(g);t.state=2;RT.loadingN--;RT.builtN++;computeOffsets()})}
+function tp(t,L){const ext=L.extent||4096,n=16384;return(px,py)=>{const X=(t.x+px/ext)/n,Y=(t.y+py/ext)/n,lon=X*360-180,lat=Math.atan(Math.sinh(PI*(1-2*Y)))*180/PI;return toLocal(lon,lat)}}
+const inC=(set,c,x,z)=>set.has(Math.floor(x/c)+','+Math.floor(z/c));
+function bboxNear(ring){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of ring){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1]}
+  for(let a=Math.floor(x0/100);a<=Math.floor(x1/100);a++)for(let b=Math.floor(z0/100);b<=Math.floor(z1/100);b++)if(RT.c100.has(a+','+b))return true;return false}
+async function buildTile(t,layers){
+  const polys=(name,fn)=>{const L=layers[name];if(!L)return[];const P=tp(t,L),out=[];for(const f of L.features){if(f.type!==3)continue;
+    for(const g of mvtPolygons(f.parts)){const rings=g.map(r=>r.map(p=>P(p[0],p[1])));out.push({props:f.props,rings})}}return out};
+  for(const p of polys('water'))if(bboxNear(p.rings[0]))flatPoly('water',p.rings[0],p.rings.slice(1),.07,30);
+  await slice();
+  for(const name of ['landuse','landcover','park']){for(const p of polys(name)){const c=p.props.class||'',sub=p.props.subclass||'';if(!bboxNear(p.rings[0]))continue;
+      let mk=null,trees=0;
+      if(name==='park'||/grass|park|garden|recreation|meadow|village_green/.test(c+sub)){mk='grass2';trees=1}
+      else if(/wood|forest|scrub/.test(c+sub)){mk='grass2';trees=3}
+      else if(/residential|commercial|retail|industrial|school|university|college|hospital|railway|parking|kindergarten/.test(c)){mk='conc'}
+      if(!mk)continue;flatPoly(mk,p.rings[0],p.rings.slice(1),mk==='conc'?.03:.05,mk==='conc'?7:6);
+      if(trees){const r=p.rings[0];let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const q of r){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);z0=Math.min(z0,q[1]);z1=Math.max(z1,q[1])}
+        const want=Math.min(trees===3?50:20,((x1-x0)*(z1-z0))/(trees===3?150:400)|0);let put=0,tries=0;
+        while(put<want&&tries<want*6){tries++;const x=rr(x0,x1),z=rr(z0,z1);if(inC(RT.c50,50,x,z)&&inPoly(x,z,r)){tree(x,z,trees===3&&RNG()<.5?'pine':crownCity());put++}}}
+      await slice()}}
+  const TL=layers.transportation;if(TL){const P=tp(t,TL);
+    for(const f of TL.features){if(f.type!==2)continue;const pr=f.props,c=pr.class;if(!(c in RW)||pr.brunnel==='tunnel'||pr.indoor)continue;
+      const one=pr.oneway===1||pr.oneway===-1;let w=RW[c];if(one&&w>=9)w=w*.55;if(c==='path'&&pr.subclass==='pedestrian')w=6;
+      for(const part of f.parts){let pts=part.map(p=>P(p[0],p[1]));if(pts.length<2)continue;if(pr.oneway===-1)pts.reverse();
+        if(!pts.some(p=>inC(RT.c100,100,p[0],p[1])))continue;
+        if(c==='path'){ribbon('path',pts,0,w,.11,2);continue}
+        const y=c==='motorway'||c==='trunk'?.13:.1;ribbon('road',pts,0,w,y,5);
+        if(w>=9){if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=1;k<nl;k++)dashes('paint',pts,-w/2+w/nl*k,3,6,y+.012)}
+          else{ribbon('yel',pts,-.12,.12,y+.012,1);ribbon('yel',pts,.12,.12,y+.012,1);const nl=Math.max(1,Math.round(w/2/3.4));for(let k=1;k<nl;k++){dashes('paint',pts,w/2/nl*k,3,6,y+.012);dashes('paint',pts,-w/2/nl*k,3,6,y+.012)}}}
+        if(/primary|secondary|tertiary|trunk/.test(c)){ribbon('walk',pts,w/2+2,4,.16,2);ribbon('curb',pts,w/2+.12,.24,.18,1);if(!one){ribbon('walk',pts,-(w/2+2),4,.16,2);ribbon('curb',pts,-(w/2+.12),.24,.18,1)}
+          if(pr.brunnel==='bridge'){const F=frameOf(pts),o=w/2+4.05,tot=F[F.length-1].s;for(let s=0;s<tot;s+=2.4){const a=atF(F,s),b=atF(F,Math.min(s+2.4,tot));
+            add(U.box,'metal',a.x+a.nx*o,.7,a.z+a.nz*o,{s:[.08,1.1,.08]});boxAlong('metal',a.x+a.nx*o,a.z+a.nz*o,b.x+b.nx*o,b.z+b.nz*o,1.25,.08,.08)}}}
+        if(VEH.has(c))for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],w};
+          const cx=Math.floor(Math.min(a[0],b[0])/25),cx2=Math.floor(Math.max(a[0],b[0])/25),cz=Math.floor(Math.min(a[1],b[1])/25),cz2=Math.floor(Math.max(a[1],b[1])/25);
+          for(let u=cx;u<=cx2;u++)for(let v=cz;v<=cz2;v++){const k=u+','+v;let arr=RT.roadIdx.get(k);if(!arr){arr=[];RT.roadIdx.set(k,arr)}arr.push(seg)}}}
+      await slice()}}
+  const BL=layers.building;if(BL){const P=tp(t,BL);let k=0;
+    for(const f of BL.features){if(f.type!==3)continue;const pr=f.props;if(pr.hide_3d||(pr.render_min_height||0)>2)continue;
+      for(const g of mvtPolygons(f.parts)){const ring=g[0].map(p=>P(p[0],p[1]));if(ring.length>3&&Math.hypot(ring[0][0]-ring[ring.length-1][0],ring[0][1]-ring[ring.length-1][1])<.01)ring.pop();
+        let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1]}cx/=ring.length;cz/=ring.length;if(!inC(RT.c50,50,cx,cz))continue;
+        let area=0,lmax=0;for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length];area+=p[0]*q[1]-q[0]*p[1];lmax=Math.max(lmax,Math.hypot(q[0]-p[0],q[1]-p[1]))}area=Math.abs(area)/2;if(area<12)continue;
+        const seed=(Math.round(cx*7)*73856093)^(Math.round(cz*7)*19349663);RNG=mulberry(seed);
+        let h=+pr.render_height||0;const unknown=!h||Math.abs(h-5)<.01;const slim=lmax*lmax/area>3.2;
+        if(unknown){if(area<60)h=rr(3,6);else if(slim&&area>350)h=Math.round(rr(12,22))*2.9+2;else if(area>3000)h=Math.round(rr(3,7))*3.6;else h=Math.round(rr(2,5))*3.2}
+        const kind=h>28?(area>2600&&!slim?'o':'a'):(area<130&&h<8?'h':'c');building(kind,h,ring,seed>>>0);
+        if(++k%25===0)await slice()}}}}
+
+/* sidewalk offset: which side of the road the walker uses, kept smooth along the route */
+function computeOffsets(){if(!RT)return;const F=RT.F,N=RT.N;let changed=false;
+  for(let i=0;i<N;i++){if(RT.comp[i])continue;const t=RT.tiles.get(RT.tileOf[i]);if(!t||t.state!==2)continue;
+    const p=F[i],tx=p.nz,tz=-p.nx;let best=null,bd=1e9;
+    for(const s of segsNear(p.x,p.z,1)){const d=segDist(p.x,p.z,s),sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dot=Math.abs(((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl);
+      if(dot>.7&&d<Math.max(3.5,s.w*.35)&&d<bd){bd=d;best=s}}
+    if(best){RT.w[i]=best.w;const off=best.w/2+2.2,cl=[];
+      for(const sd of [1,-1]){const qx=p.x+p.nx*off*sd,qz=p.z+p.nz*off*sd;let m=30;
+        for(const s of segsNear(qx,qz,2)){if(segDist(p.x,p.z,s)<best.w/2+.6)continue;m=Math.min(m,segDist(qx,qz,s)-s.w/2)}cl.push(m)}
+      RT.side[i]=cl[0]>=cl[1]-.5?1:-1}else{RT.w[i]=0;RT.side[i]=0}
+    RT.comp[i]=1;changed=true}
+  if(changed)smoothOffsets()}
+function segsNear(x,z,r){const out=[],cx=Math.floor(x/25),cz=Math.floor(z/25),seen=new Set();for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++){const arr=RT.roadIdx.get((cx+a)+','+(cz+b));if(arr)for(const s of arr)if(!seen.has(s)){seen.add(s);out.push(s)}}return out}
+function segDist(x,z,s){const dx=s.bx-s.ax,dz=s.bz-s.az,l2=dx*dx+dz*dz||1;let t=((x-s.ax)*dx+(z-s.az)*dz)/l2;t=Math.max(0,Math.min(1,t));return Math.hypot(x-(s.ax+dx*t),z-(s.az+dz*t))}
+function smoothOffsets(){const N=RT.N,W=25,M=8,raw=new Float32Array(N);
+  for(let i=0;i<N;i++){if(!RT.comp[i]||!RT.w[i]){raw[i]=0;continue}let sum=0;
+    for(let j=Math.max(0,i-W);j<=Math.min(N-1,i+W);j++)if(RT.comp[j]&&RT.w[j])sum+=RT.side[j];
+    const sd=sum>=0?1:-1;raw[i]=sd*(RT.w[i]/2+2.2)}
+  for(let i=0;i<N;i++){let sum=0,n=0;for(let j=Math.max(0,i-M);j<=Math.min(N-1,i+M);j++){sum+=raw[j];n++}RT.o[i]=sum/n;
+    let ok=1;for(let j=Math.max(0,i-W);j<=Math.min(N-1,i+W);j+=5)if(!RT.comp[j]){ok=0;break}RT.ready[i]=ok}}
+function oAt(s){const f=Math.max(0,Math.min(RT.N-1,s/STEP)),i=Math.floor(f),j=Math.min(RT.N-1,i+1),t=f-i;return RT.o[i]*(1-t)+RT.o[j]*t}
+function walkPt(s){const a=atF(RT.F,s),o=oAt(s);return{x:a.x+a.nx*o,z:a.z+a.nz*o,a,o}}
+
+/* walk-side dressing, built per 150 m once the offsets there are settled */
+const CH=150;
+function buildChunk(k){const rt=RT,s0=k*CH,s1=Math.min(RT.len,s0+CH);
+  job(async()=>{if(RT!==rt)return;sliceT=performance.now();beginBuild();RNG=mulberry(k*977+13);
+    const pts=[];for(let s=s0;s<=s1+.01;s+=STEP){const w=walkPt(Math.min(s,RT.len));pts.push([w.x,w.z])}
+    if(pts.length>1)ribbon('walk',pts,0,3.2,.17,2);
+    for(let s=s0+5;s<s1;s+=11){const w=walkPt(s);if(Math.abs(w.o)<3)continue;const sd=Math.sign(w.o);tree(w.x-w.a.nx*sd*1.7,w.z-w.a.nz*sd*1.7,crownCity())}
+    for(let s=Math.ceil(s0/32)*32+12;s<s1;s+=32){const w=walkPt(s);if(Math.abs(w.o)<3)continue;const sd=Math.sign(w.o);lamp(w.x-w.a.nx*sd*2.1,w.z-w.a.nz*sd*2.1,-w.a.nx*sd,-w.a.nz*sd)}
+    for(const se of [0,RT.len])if(se>=s0&&se<=s1){const w=walkPt(se),ry=yawOf(w.a.dx,w.a.dz),sd=Math.sign(w.o)||1,x=w.x+w.a.nx*sd*2.6,z=w.z+w.a.nz*sd*2.6;
+      add(U.box,'metal',x,1.4,z,{ry,s:[4.2,2.8,.12]});add(U.box,'vinyl',x-w.a.nx*sd*1.2,2.85,z-w.a.nz*sd*1.2,{ry,s:[4.4,.1,2.8]});add(U.box,'subway',x,2.4,z,{ry,s:[1.2,.5,.16]})}
+    const g=endBuild();if(RT!==rt){dropGroup(g);return}const old=RT.chunks.get(k);if(old&&old!=='pending')dropGroup(old);RT.chunks.set(k,g);scene.add(g)})}
+let stT=0;
+function stream(){if(!RT)return;const u=pathS(),ahead=S.dir,lo=ahead>0?u-500:u-1700,hi=ahead>0?u+1700:u+500;
+  const want=[...RT.tiles.values()].filter(t=>t.maxS>=lo&&t.minS<=hi&&t.state===0&&!(t.retry>performance.now()))
+    .sort((a,b)=>Math.abs((ahead>0?a.minS:a.maxS)-u)-Math.abs((ahead>0?b.minS:b.maxS)-u));
+  for(const t of want){if(RT.loadingN>=2)break;loadTile(t)}
+  const klo=ahead>0?u-900:u-2400,khi=ahead>0?u+2400:u+900;
+  for(const t of RT.tiles.values())if(t.state===2&&(t.maxS<klo||t.minS>khi)){dropGroup(t.group);t.group=null;t.state=0}
+  const c0=Math.floor(Math.max(0,u-(ahead>0?200:900))/CH),c1=Math.floor(Math.min(RT.len,u+(ahead>0?900:200))/CH);
+  for(let k=c0;k<=c1;k++){if(RT.chunks.has(k))continue;const i0=Math.floor(k*CH/STEP),i1=Math.min(RT.N-1,Math.floor((k+1)*CH/STEP));if(RT.ready[i0]&&RT.ready[i1]&&RT.ready[(i0+i1)>>1]){RT.chunks.set(k,'pending');buildChunk(k)}}
+  for(const [k,g] of RT.chunks)if(k<c0-2||k>c1+2){if(g!=='pending')dropGroup(g);RT.chunks.delete(k)}
+  if(!READY){const i=Math.min(RT.N-1,Math.floor(Math.min(RT.len,u+ahead*300)/STEP));const near=[...RT.tiles.values()].filter(t=>t.minS<=u+700&&t.maxS>=u-700);
+    const done=near.filter(t=>t.state===2).length;loadStatus(true,done,near.length);
+    if(done===near.length&&RT.ready[Math.floor(u/STEP)]&&RT.ready[i]){READY=true;$('go').disabled=false;loadStatus(false);toast('준비됐어요. 트레드밀과 같은 속도·경사로 맞추고 ‘시작’을 누르세요',5000)}}}
+let READY=false;
+function loadStatus(on,d,n){const el=$('load');el.hidden=!on;if(on)el.textContent=n?`거리 만드는 중… ${d}/${n}`:'거리 만드는 중…'}
+
+/* ---------- cars & people on this street ---------- */
+const CARS=cars.slice();for(let n=0;n<7;n++){const c=cars[n%cars.length].clone();scene.add(c);CARS.push(c)}
+function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<12;tries++){const s=c+mr(-220,320);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
+    if(!RT.ready[i]||RT.w[i]<9)continue;const half=RT.w[i]/2,sd=Math.sign(RT.o[i])||1,lanes=Math.max(1,Math.round(half/3.4)),ln=Math.random()*lanes|0,near=Math.random()<.5;
+    u.lat=(near?sd:-sd)*(half-1.7-ln*3.4);u.s=s;u.v=Math.sign(u.lat)*mr(8,14);k.visible=true;return}
+  k.visible=false;u.s=null}
+function placeP(p,init){if(!RT)return;const u=p.userData,c=pathS(),ah=S.dir;let t=c+ah*(init?mr(15,220):mr(140,230));
+  if(t<8||t>RT.len-8){t=mr(8,RT.len-8);if(Math.abs(t-c)<12)t=Math.min(RT.len-8,c+25)}u.s=t;u.v=(Math.random()<.5?1:-1)*mr(1,1.45);u.lat=(u.v>0?1:-1)*mr(.7,1.2)}
+
+/* ---------- HUD (same as the original app) ---------- */
+function marks(){document.querySelectorAll('[data-tod]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tod===S.tod));
+  document.querySelectorAll('[data-sea]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sea===S.sea));
+  for(const [id,v] of [['bob',S.bob],['shd',S.shd],['back',S.back]]){$(id).setAttribute('aria-pressed',v);$(id).textContent=v?'켜짐':'꺼짐'}
+  if(RT){const [a,b]=ends();$('tol').textContent=b+'까지';$('pa').textContent=a;$('pb').textContent=b;$('rlabel').textContent=a+' → '+b}}
+function show(){$('goal').textContent=S.goal;$('sp').textContent=S.sp.toFixed(1);$('spu').innerHTML='레벨<br>'+(S.sp*S.kpl).toFixed(1)+' km/h';$('kpl').textContent=S.kpl.toFixed(2);$('inc').textContent=S.inc%1?S.inc.toFixed(1):S.inc}
+const fmt=s=>{s=s|0;const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+let winT;function flash(big,small){const w=$('win');w.querySelector('b').textContent=big;$('wins').textContent=small;w.classList.remove('on');void w.offsetWidth;w.classList.add('on');clearTimeout(winT);winT=setTimeout(()=>w.classList.remove('on'),5000)}
+function stats(){const gs=S.goal*60;$('tl').textContent=S.t<gs?'남은 시간':'목표 넘김';$('t').textContent=S.t<gs?fmt(Math.ceil(gs-S.t)):'+'+fmt(S.t-gs);$('dist').textContent=(S.d/1000).toFixed(2);$('elev').textContent=Math.round(S.el);$('steps').textContent=Math.round(S.st).toLocaleString('ko-KR');
+  if(RT){$('rem').textContent=((RT.len-S.pos)/1000).toFixed(2);$('pbar').style.width=(S.pos/RT.len*100).toFixed(1)+'%'}}
+const LIM={goal:[5,240],sp:[0,20],kpl:[.5,2],inc:[0,30]};
+function bump(k,dv){S[k]=Math.min(LIM[k][1],Math.max(LIM[k][0],+(S[k]+dv).toFixed(k==='kpl'?2:1)));save();show();if(k==='goal')stats()}
+let rep,repT;const stopRep=()=>{clearTimeout(repT);clearInterval(rep)};
+document.querySelectorAll('[data-d]').forEach(b=>{const [k,v]=b.dataset.d.split(','),f=()=>bump(k,+v);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();f();stopRep();repT=setTimeout(()=>{rep=setInterval(f,85)},420)});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,stopRep));
+  b.addEventListener('click',e=>{if(e.detail===0)f()})});
+let yaw=null,camO=null;
+function reverse(){if(!RT)return;S.dir=-S.dir;S.pos=Math.max(0,RT.len-S.pos);yaw=null;save();marks();stats();people.forEach(p=>placeP(p,true))}
+$('rlabel').onclick=openPicker;$('swap').onclick=()=>{reverse();const [a,b]=ends();toast(a+'에서 '+b+' 쪽으로 걸어요',3000)};
+document.querySelectorAll('[data-tod]').forEach(b=>b.onclick=()=>{S.tod=b.dataset.tod;save();applyLook();marks()});
+document.querySelectorAll('[data-sea]').forEach(b=>b.onclick=()=>{S.sea=b.dataset.sea;save();applyLook();marks()});
+$('view').onclick=e=>{e.stopPropagation();const p=$('panel');p.hidden=!p.hidden;$('view').setAttribute('aria-expanded',!p.hidden)};
+$('bob').onclick=()=>{S.bob=!S.bob;save();marks()};$('back').onclick=()=>{S.back=!S.back;save();marks()};
+$('shd').onclick=()=>{S.shd=!S.shd;R.shadowMap.enabled=S.shd;sun.castShadow=S.shd;for(const k in MT)MT[k].needsUpdate=true;save();marks()};
+let wl=null,wlWarned=false;
+async function lock(){try{if(navigator.wakeLock){wl=await navigator.wakeLock.request('screen');return}}catch(e){}
+  if(!wlWarned){wlWarned=true;toast('여기서는 화면 꺼짐 방지를 켤 수 없어요. 설정 › 디스플레이 및 밝기 › 자동 잠금을 ‘안 함’으로 해 두세요.',7000)}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.run)lock();if(document.visibilityState==='hidden')save()});
+function toggleRun(){if(!READY&&!S.run)return;S.run=!S.run;$('go').textContent=S.run?'일시정지':'시작';$('go').classList.toggle('on',S.run);
+  if(S.run){lock();if(RT&&S.pos>=RT.len-.5)S.pos=0}else{save();try{wl&&wl.release()}catch(e){}wl=null}}
+$('go').onclick=toggleRun;
+let rstArm=0;
+$('rst').onclick=()=>{if(Date.now()-rstArm<2500){S.t=S.d=S.el=S.st=0;S.pos=0;S.done=false;yaw=null;save();stats();$('rst').textContent='기록 지우기';rstArm=0;return}
+  rstArm=Date.now();$('rst').textContent='한 번 더 누르면 처음부터';setTimeout(()=>{if(rstArm&&Date.now()-rstArm>=2400){$('rst').textContent='기록 지우기';rstArm=0}},2500)};
+const fsFail=()=>toast('이 화면에서는 전체화면이 막혀 있어요. ‘숨기기’로 조작판을 치우고 쓰세요.',5000);
+$('fs').onclick=()=>{const d=document,el=d.documentElement;try{if(d.fullscreenElement||d.webkitFullscreenElement){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}
+  else{const r=(el.requestFullscreen||el.webkitRequestFullscreen).call(el);if(r&&r.catch)r.catch(fsFail)}}catch(e){fsFail()}};
+$('hide').onclick=()=>{document.body.classList.add('min');$('panel').hidden=true;toast('화면을 누르면 조작판이 다시 보여요',2500)};
+[$('stage'),$('hud')].forEach(el=>el.addEventListener('click',()=>{document.body.classList.remove('min');$('panel').hidden=true}));
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+  if(e.key==='ArrowUp'){bump('sp',.1);e.preventDefault()}else if(e.key==='ArrowDown'){bump('sp',-.1);e.preventDefault()}
+  else if(e.key==='ArrowRight')bump('inc',1);else if(e.key==='ArrowLeft')bump('inc',-1);else if(e.key===' '&&e.target.tagName!=='BUTTON'){toggleRun();e.preventDefault()}});
+function size(){const w=innerWidth,h=innerHeight;R.setPixelRatio(dpr);R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?74:62;cam.updateProjectionMatrix()}
+new ResizeObserver(size).observe(document.body);size();
+
+/* ---------- loop ---------- */
+let last=performance.now(),acc=0,sAcc=0,fAcc=0,fN=0,vs=0,ph=0;
+const sunTmp=new THREE.Vector3();cam.rotation.order='YXZ';
+const wrapA=a=>{while(a>PI)a-=2*PI;while(a<-PI)a+=2*PI;return a};
+function arrive(){const [a,b]=ends();
+  if(S.back){flash(b+' 도착!','이제 '+a+' 쪽으로 되돌아가요');reverse()}
+  else{flash(b+' 도착!',(S.d/1000).toFixed(2)+'km · '+fmt(S.t));S.pos=RT.len;if(S.run)toggleRun()}}
+function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(!RT){cam.position.set(0,1.65,0);cam.rotation.set(-.02,now*.00003,0);sky.position.copy(cam.position);R.render(scene,cam);return}
+  const tv=S.run?S.sp*S.kpl/3.6:0;vs+=(tv-vs)*Math.min(1,dt*1.5);if(!S.run&&vs<.002)vs=0;
+  const g=G(),dd=vs*dt,kmh=Math.max(vs*3.6,2);
+  if(S.run)S.t+=dt;S.d+=dd;S.el+=dd*g/Math.hypot(1,g);S.st+=dd/(.42+.06*kmh);S.pos+=dd;
+  if(S.pos>=RT.len&&S.run)arrive();
+  if(S.t<S.goal*60)S.done=false;else if(!S.done&&S.run){S.done=true;flash('목표 달성!',S.goal+'분 완주 · '+(S.d/1000).toFixed(2)+'km')}
+  acc+=dt;if(acc>.25){acc=0;stats()}sAcc+=dt;if(sAcc>5){sAcc=0;if(S.run)save()}
+  stT+=dt;if(stT>.4){stT=0;stream()}
+  fAcc+=dt;fN++;if(fAcc>3){const fps=fN/fAcc;fAcc=0;fN=0;if(fps<40&&dpr>1){dpr=Math.max(1,dpr-.25);size()}}
+  const s=pathS(),a=atF(RT.F,s),want_o=oAt(s);if(camO===null)camO=want_o;camO+=Math.max(-1.2*dt,Math.min(1.2*dt,want_o-camO));
+  const ah=atF(RT.F,s+S.dir*14),oa=oAt(s+S.dir*14),tx=ah.x+ah.nx*oa,tz=ah.z+ah.nz*oa,hx=a.x+a.nx*camO,hz=a.z+a.nz*camO;
+  const wantY=Math.atan2(-(tx-hx),-(tz-hz));if(yaw===null)yaw=wantY;yaw+=wrapA(wantY-yaw)*Math.min(1,dt*1.8);
+  ph+=PI*dd/(.42+.06*kmh);const by=S.bob?.04*(Math.abs(Math.sin(ph))-.5):0,bx=S.bob?.03*Math.sin(ph):0;
+  cam.position.set(hx+Math.cos(yaw)*bx,1.65+by,hz-Math.sin(yaw)*bx);cam.rotation.set(Math.atan(g)*.45-.03,yaw,0);
+  const cp=cam.position;
+  if(ground)ground.position.set(Math.round(cp.x/100)*100,0,Math.round(cp.z/100)*100);
+  for(const k of CARS){const u=k.userData;if(!k.visible||u.s==null){if(Math.random()<dt*.5)placeCar(k);continue}
+    u.s+=u.v*dt;const i=Math.floor(u.s/STEP);if(u.s<2||u.s>RT.len-2||!RT.ready[i]||RT.w[i]<9||Math.abs(u.s-s)>420){placeCar(k);continue}
+    const p=atF(RT.F,u.s);k.position.set(p.x+p.nx*u.lat,.1,p.z+p.nz*u.lat);k.rotation.set(0,u.v>0?Math.atan2(-p.dx,-p.dz):Math.atan2(p.dx,p.dz),0)}
+  for(const p of people){const u=p.userData;if(u.s==null){placeP(p,true)}u.s+=u.v*dt;if(u.s<1||u.s>RT.len-1||Math.abs(u.s-s)>260)placeP(p);
+    const w=walkPt(u.s);u.ph+=Math.abs(u.v)*dt*4.4;const r=u.rig,sn=Math.sin(u.ph),cs=Math.cos(u.ph);
+    r.hL.rotation.x=-sn*.42;r.hR.rotation.x=sn*.42;r.kL.rotation.x=.08+Math.max(0,-cs)*.75;r.kR.rotation.x=.08+Math.max(0,cs)*.75;
+    r.sL.rotation.x=sn*.38;r.sR.rotation.x=-sn*.38;r.eL.rotation.x=-.25-Math.max(0,-sn)*.25;r.eR.rotation.x=-.25-Math.max(0,sn)*.25;r.b.rotation.y=sn*.06;r.b.position.y=.025*Math.abs(cs);
+    p.position.set(w.x+w.a.nx*u.lat,.17+.03*Math.abs(Math.cos(u.ph)),w.z+w.a.nz*u.lat);p.rotation.y=u.v>0?Math.atan2(w.a.dx,w.a.dz):Math.atan2(-w.a.dx,-w.a.dz)}
+  sky.position.copy(cp);stars.position.copy(cp);clouds.position.copy(cp);clouds.rotation.y+=dt*.0015;far.position.set(cp.x,0,cp.z);
+  const fx=-Math.sin(yaw),fz=-Math.cos(yaw);sun.target.position.set(cp.x+fx*28,0,cp.z+fz*28);sunTmp.copy(skyU.sunD.value).multiplyScalar(160);if(sunTmp.y<25)sunTmp.y=25;sun.position.copy(sun.target.position).add(sunTmp);
+  if(parts.visible){const pp=SEA[S.sea].p,t=now*.001;
+    for(let k=0;k<pp.n;k++){const j=k*3;pPos[j+1]-=pp.f*dt*(.7+.6*((k*37)%10)/10);pPos[j]+=Math.sin(t*1.3+pPh[k])*pp.w*dt;pPos[j+2]+=Math.cos(t*.9+pPh[k])*.3*dt;
+      if(pPos[j+1]<-.5)pPos[j+1]+=15;if(pPos[j+2]>cp.z+26)pPos[j+2]-=52;else if(pPos[j+2]<cp.z-26)pPos[j+2]+=52;if(pPos[j]>cp.x+26)pPos[j]-=52;else if(pPos[j]<cp.x-26)pPos[j]+=52}
+    pGeo.attributes.position.needsUpdate=true}
+  R.render(scene,cam)}
+
+/* ---------- start ---------- */
+buildFar();applyLook();show();marks();stats();
+people.forEach(p=>{p.visible=false;p.userData.s=null});cars.forEach(k=>k.visible=false);
+{const m=location.hash.match(/at=(\d+)/);if(m)S.pos=+m[1]}
+{const saved=store.get('tw3d-route');if(saved&&saved.coords&&saved.coords.length>1){setupRoute(saved);P.a=saved.a;P.b=saved.b;people.forEach(p=>p.visible=true)}else{openPicker()}}
+showEnds();$('boot').remove();requestAnimationFrame(tick);

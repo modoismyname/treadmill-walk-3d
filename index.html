@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>트레드밀 3D 걷기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE  calm outdoor instrument; the walk itself, nothing in the way
+   IDEA   a car dashboard laid over a windshield: the road moves at your treadmill's speed
+   PICTURE full-screen 3D Korean street or countryside, by hour and season (or your own walking video)
+   COLOUR the scene's sky leads; HUD is deep glass with crosswalk-yellow accent
+   TYPE   IBM Plex Sans KR 700 readouts, 400 labels; LAYOUT scene fills screen, chips top, HUD bottom */
+:root{color-scheme:dark;--glass:rgba(10,18,22,.72);--ink:#f3f1ea;--mute:#aab5b7;--acc:#ffcf3a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0b1214;color:var(--ink);font:16px/1.4 "IBM Plex Sans KR",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+button{font:inherit;color:inherit;background:none;border:0;border-radius:10px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
+button:focus-visible,.file:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.lb{font-size:13px;color:var(--mute)}.u{font-size:14px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+#stage{position:fixed;inset:0;width:100%;height:100%}
+#stage canvas{display:block;width:100%!important;height:100%!important}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 42%,transparent 58%,rgba(0,0,0,.32))}
+#boot{position:fixed;inset:0;display:grid;place-items:center;color:#25323a;font-size:15px;background:linear-gradient(#2f6fc4,#cfe4f3 62%,#a39d94 62%)}
+</style>
+<div id="boot">불러오는 중…</div>
+<div id="stage" aria-label="가상 산책 화면"></div>
+
+<style>
+.chips{position:fixed;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;pointer-events:none}
+.grp{display:flex;flex-wrap:wrap;gap:4px;padding:4px;background:var(--glass);border-radius:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);pointer-events:auto}
+.grp button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--ink);color:#0b1214;font-weight:600}
+#msg{position:fixed;left:50%;top:max(76px,calc(env(safe-area-inset-top) + 70px));transform:translate(-50%,-8px);max-width:min(560px,92vw);padding:12px 18px;border-radius:14px;background:rgba(10,18,22,.86);font-size:15px;text-align:center;opacity:0;pointer-events:none;transition:.3s}
+#msg.show{opacity:1;transform:translate(-50%,0)}
+.panel{position:fixed;top:max(72px,calc(env(safe-area-inset-top) + 64px));right:max(12px,env(safe-area-inset-right));width:min(380px,92vw);padding:16px;border-radius:18px;background:rgba(10,18,22,.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0}
+.seg{display:flex;gap:4px;background:rgba(255,255,255,.08);padding:4px;border-radius:12px}
+.seg button{padding:0 12px}
+.tg{background:rgba(255,255,255,.1)}.tg[aria-pressed=true]{background:var(--ink);color:#0b1214;font-weight:600}
+.panel .note{margin:8px 0 0;font-size:13px;color:var(--mute)}
+</style>
+<div class="chips" id="top">
+  <div class="grp" role="group" aria-label="걷는 구간">
+    <button id="rlabel" title="구간 바꾸기">구간 고르기</button>
+    <button id="swap" aria-label="반대 방향으로">⇄ 반대로</button>
+  </div>
+  <div class="grp">
+    <button id="view" aria-expanded="false">풍경</button>
+    <button id="fs">전체화면</button>
+    <button id="hide">숨기기</button>
+  </div>
+</div>
+<div class="panel" id="panel" hidden>
+  <div class="prow"><span class="lb">시간</span><div class="seg"><button data-tod="day">낮</button><button data-tod="dusk">노을</button><button data-tod="night">밤</button></div></div>
+  <div class="prow"><span class="lb">계절</span><div class="seg"><button data-sea="spring">봄</button><button data-sea="summer">여름</button><button data-sea="autumn">가을</button><button data-sea="winter">겨울</button></div></div>
+  <div class="prow"><span class="lb">레벨 1당 속도</span><div class="ctl"><button data-d="kpl,-0.01" aria-label="레벨 환산 낮추기" style="width:44px;height:44px;font-size:22px">−</button><output id="kpl" style="font-size:20px;min-width:3.2ch">1.19</output><span class="u">km/h</span><button data-d="kpl,0.01" aria-label="레벨 환산 높이기" style="width:44px;height:44px;font-size:22px">+</button></div></div>
+  <div class="prow"><span class="lb">도착하면 되돌아오기</span><button id="back" class="tg" aria-pressed="true">켜짐</button></div>
+  <div class="prow"><span class="lb">걸음 흔들림</span><button id="bob" class="tg" aria-pressed="true">켜짐</button></div>
+  <div class="prow"><span class="lb">그림자</span><button id="shd" class="tg" aria-pressed="true">켜짐</button></div>
+  <p class="note">길과 건물은 오픈스트리트맵 데이터로 걸으면서 그려요. 상호는 넣지 않았고, 층수 정보가 없는 건물의 높이는 어림값이에요.</p>
+  <p class="note">지도 © OpenStreetMap 기여자 · 지도 조각 OpenFreeMap · 길찾기 FOSSGIS OSRM</p>
+</div>
+<div id="msg" role="status"></div>
+<div id="load" hidden>거리 만드는 중…</div>
+<style>
+.hud{position:fixed;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:10px 12px 10px 18px;background:var(--glass);border-radius:22px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.ctl{display:flex;align-items:center;gap:6px}
+.ctl .lb{margin-right:4px}
+.ctl output{font:700 36px/1 "IBM Plex Sans KR",system-ui;font-variant-numeric:tabular-nums;min-width:2.6ch;text-align:right}
+.ctl button{font-size:28px;line-height:1;background:rgba(255,255,255,.12);width:54px;height:54px;padding:0;border-radius:15px}
+.ctl button:active{background:rgba(255,255,255,.3)}
+.stats{position:fixed;left:50%;transform:translateX(-50%);top:max(12px,env(safe-area-inset-top));display:flex;gap:4px 24px;padding:6px 20px;background:var(--glass);border-radius:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);white-space:nowrap}
+@media(max-width:900px){.stats{top:calc(max(12px,env(safe-area-inset-top)) + 60px)}}
+.hud{justify-content:space-between}
+.stats{flex-wrap:wrap;justify-content:center;max-width:94vw}.stats>div:not(.route){display:flex;flex-direction:column;align-items:flex-start}
+.route{flex-basis:100%;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute);padding:2px 0 4px}.route .bar{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;min-width:120px}.route i{display:block;height:100%;width:0;background:var(--acc);border-radius:3px}
+#load{position:fixed;left:50%;top:max(116px,calc(env(safe-area-inset-top) + 110px));transform:translateX(-50%);padding:8px 16px;border-radius:12px;background:rgba(10,18,22,.8);font-size:14px;z-index:5}
+#attr{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(66px,calc(env(safe-area-inset-top) + 60px));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none}body.min #load{position:fixed;left:50%;top:max(116px,calc(env(safe-area-inset-top) + 110px));transform:translateX(-50%);padding:8px 16px;border-radius:12px;background:rgba(10,18,22,.8);font-size:14px;z-index:5}
+#attr{top:max(12px,env(safe-area-inset-top))}
+.stats b{font:600 24px/1.15 "IBM Plex Sans KR",system-ui;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats b small{font-size:14px;font-weight:400;color:var(--mute);margin-left:3px}
+.acts{display:flex;gap:8px;align-items:center}
+.go{background:var(--acc);color:#141414;font-weight:700;font-size:20px;min-width:120px;height:62px;border-radius:17px}
+.go.on{background:var(--ink)}
+.gl output{font-size:28px;min-width:2.2ch}.gl button{width:46px;height:46px;font-size:24px}
+#win{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;z-index:50;color:#141414;text-align:center}
+#win.on{display:flex;animation:flash .5s steps(1) 10}
+#win b{font:700 clamp(56px,11vw,120px)/1.05 "IBM Plex Sans KR",system-ui}#win span{font-size:clamp(20px,3vw,30px);font-weight:600;margin-top:10px}
+@keyframes flash{0%{background:rgba(255,207,58,.92);color:#141414}50%{background:rgba(255,255,255,.9);color:#c8371e}}
+#win{background:rgba(255,207,58,.92)}
+#rst{font-size:14px;color:var(--mute);padding:0 10px}
+body.min .chips,body.min .hud .ctl,body.min .acts,body.min .panel{display:none}
+body.min .hud{display:none}body.min .stats{opacity:.85}
+body.min .stats b{font-size:19px}
+@media(max-width:760px){.ctl output{font-size:28px}.ctl button{width:48px;height:48px}.stats b{font-size:19px}.hud{gap:8px 14px}.go{min-width:96px;height:54px}}
+</style>
+<div class="stats" aria-live="off">
+    <div><span class="lb" id="tl">남은 시간</span><b id="t">30:00</b></div>
+    <div><span class="lb">거리</span><b><span id="dist">0.00</span><small>km</small></b></div>
+    <div><span class="lb">오른 높이</span><b><span id="elev">0</span><small>m</small></b></div>
+    <div><span class="lb">걸음(추정)</span><b id="steps">0</b></div>
+    <div><span class="lb" id="tol">도착까지</span><b><span id="rem">0.00</span><small>km</small></b></div>
+    <div class="route"><span id="pa">출발</span><div class="bar"><i id="pbar"></i></div><span id="pb">도착</span></div>
+  </div>
+<div id="attr">© OpenStreetMap 기여자</div>
+<div class="hud" id="hud">
+  <div class="ctl"><span class="lb">속도</span><button data-d="sp,-0.1" aria-label="속도 낮추기">−</button><output id="sp">4.0</output><span class="u" id="spu" style="line-height:1.15;font-size:13px;white-space:nowrap">레벨</span><button data-d="sp,0.1" aria-label="속도 높이기">+</button></div>
+  <div class="ctl"><span class="lb">경사</span><button data-d="inc,-1" aria-label="경사 낮추기">−</button><output id="inc">14</output><span class="u">%</span><button data-d="inc,1" aria-label="경사 높이기">+</button></div>
+  <div class="ctl gl"><span class="lb">목표</span><button data-d="goal,-5" aria-label="목표 시간 줄이기">−</button><output id="goal">30</output><span class="u">분</span><button data-d="goal,5" aria-label="목표 시간 늘리기">+</button></div>
+  <div class="acts"><button id="rst">기록 지우기</button><button id="go" class="go">시작</button></div>
+</div>
+
+<div id="win" role="status" aria-live="assertive"><b>목표 달성!</b><span id="wins"></span></div>
+
+<style>
+#pick{position:fixed;inset:0;display:grid;place-items:center;z-index:20;background:rgba(5,10,12,.45)}
+#pick[hidden]{display:none}
+#pick .pc{width:min(560px,94vw);max-height:min(860px,92vh);display:flex;flex-direction:column;gap:12px;padding:20px;border-radius:22px;background:rgba(10,18,22,.94);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#pick h2{margin:0;font-size:24px;line-height:1.15}
+#pick h2,#regs,#lines,.ends,#q,#psum,#pick .row{flex:none}
+#stlist{min-height:0}
+#regs,#lines{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+#regs button,#lines button{flex:none;background:rgba(255,255,255,.1)}
+#regs button[aria-pressed=true]{background:var(--ink);color:#0b1214;font-weight:600}
+#lines button{display:flex;align-items:center;gap:8px}#lines button i{width:12px;height:12px;border-radius:50%;background:var(--lc)}
+#lines button[aria-pressed=true]{background:var(--lc);color:#fff;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.4)}#lines button[aria-pressed=true] i{background:#fff}
+.ends{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ends button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:62px;background:rgba(255,255,255,.08);border:2px solid transparent;text-align:left}
+.ends button span{font-size:13px;color:var(--mute)}.ends button b{font-size:20px}
+.ends button[aria-pressed=true]{border-color:var(--acc)}
+#q{width:100%;min-height:46px;border-radius:12px;border:0;padding:0 14px;font:16px "IBM Plex Sans KR",system-ui;background:rgba(255,255,255,.1);color:var(--ink)}
+#stlist{flex:1;min-height:160px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+ol.map{list-style:none;margin:0;padding:0}
+ol.map li{position:relative}ol.map li::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:6px;background:var(--lc)}
+ol.map li:first-child::before{top:50%}ol.map li:last-child::before{bottom:50%}
+ol.map li.sep{padding:10px 0 6px 48px;font-size:13px;color:var(--mute)}ol.map li.sep::before{opacity:.35}
+ol.map button{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 10px 0 12px;text-align:left;border-radius:12px}
+ol.map button i{position:relative;z-index:1;flex:none;width:24px;height:24px;border-radius:50%;background:#fff;border:5px solid var(--lc)}
+ol.map button span{font-size:17px}ol.map button small{font-size:12px;color:var(--mute)}
+ol.map button em{margin-left:auto;font-style:normal;font-weight:700;color:#141414;background:var(--acc);border-radius:8px;padding:2px 8px;font-size:13px}
+ol.map button.sb em{background:var(--ink)}
+ol.map button:active{background:rgba(255,255,255,.08)}
+#psum{min-height:1.4em;font-size:14px;color:#d5dcdc;margin:0}
+#pick .row{display:flex;gap:8px;justify-content:flex-end}
+#pick .row button{background:rgba(255,255,255,.12)}#pick .row .go{background:var(--acc);color:#141414;height:52px}
+#pick .go:disabled{opacity:.45}
+body.picking .chips,body.picking .hud,body.picking .stats,body.picking #attr{visibility:hidden}
+</style>
+<div id="pick" hidden>
+  <div class="pc" role="dialog" aria-label="걸을 구간 고르기">
+    <h2>어디를 걸을까요?</h2>
+    <div id="regs" role="group" aria-label="지역"></div>
+    <div class="ends"><button id="ea" aria-pressed="true"><span>출발역</span><b>고르기</b></button><button id="eb"><span>도착역</span><b>고르기</b></button></div>
+    <div id="lines" role="group" aria-label="노선"></div>
+    <input id="q" type="search" placeholder="역 이름으로 찾기 (다른 노선 역도 찾아요)" autocomplete="off">
+    <div id="stlist"></div>
+    <p id="psum" role="status"></p>
+    <div class="row"><button id="pclose">닫기</button><button id="pgo" class="go" disabled>걷는 길 만들기</button></div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/kit.js?v=1"></script>
+<script src="js/mvt.js?v=1"></script>
+<script src="js/world.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body></html>
