@@ -25,7 +25,13 @@ R.shadowMap.enabled=S.shd;sun.castShadow=S.shd;
 /* ---------- network ---------- */
 async function getJSON(url,opt,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||30000);
   try{const r=await fetch(url,Object.assign({signal:c.signal},opt||{}));if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}}
-async function overpass(q){let last;for(const u of API.overpass){try{return await getJSON(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}},120000)}catch(e){last=e}}throw last}
+async function overpass(q){const errs=[];
+  for(const u of API.overpass){const c=new AbortController(),t=setTimeout(()=>c.abort(),150000);
+    try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:c.signal});const txt=await r.text();
+      if(r.ok&&txt.trim().startsWith('{')){const j=JSON.parse(txt);if(j.remark&&!(j.elements||[]).length)throw new Error(j.remark.slice(0,120));return j}
+      throw new Error(r.status+' '+txt.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,160))}
+    catch(e){errs.push(new URL(u).host+': '+e.message)}finally{clearTimeout(t)}}
+  throw new Error(errs.join(' / '))}
 let TILEURL=null;
 async function tileUrl(){if(TILEURL)return TILEURL;const j=await getJSON(API.tilejson,null,20000);TILEURL=j.tiles[0];return TILEURL}
 async function getTile(x,y){const u=(await tileUrl()).replace('{z}',14).replace('{x}',x).replace('{y}',y);
