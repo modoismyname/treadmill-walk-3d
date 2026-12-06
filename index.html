@@ -77,8 +77,8 @@ button:focus-visible,.file:focus-within{outline:2px solid var(--acc);outline-off
 .hud{justify-content:space-between}
 .stats{flex-wrap:wrap;justify-content:center;max-width:94vw}.stats>div:not(.route){display:flex;flex-direction:column;align-items:flex-start}
 .route{flex-basis:100%;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute);padding:2px 0 4px}.route .bar{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;min-width:120px}.route i{display:block;height:100%;width:0;background:var(--acc);border-radius:3px}
-#load{position:fixed;left:50%;top:max(116px,calc(env(safe-area-inset-top) + 110px));transform:translateX(-50%);padding:8px 16px;border-radius:12px;background:rgba(10,18,22,.8);font-size:14px;z-index:5}
 #attr{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(66px,calc(env(safe-area-inset-top) + 60px));font-size:11px;color:rgba(255,255,255,.75);text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none}body.min #load{position:fixed;left:50%;top:max(116px,calc(env(safe-area-inset-top) + 110px));transform:translateX(-50%);padding:8px 16px;border-radius:12px;background:rgba(10,18,22,.8);font-size:14px;z-index:5}
+@media(max-width:900px){#load{top:max(190px,calc(env(safe-area-inset-top) + 184px))}}
 #attr{top:max(12px,env(safe-area-inset-top))}
 .stats b{font:600 24px/1.15 "IBM Plex Sans KR",system-ui;font-variant-numeric:tabular-nums;white-space:nowrap}
 .stats b small{font-size:14px;font-weight:400;color:var(--mute);margin-left:3px}
@@ -162,8 +162,8 @@ body.picking .chips,body.picking .hud,body.picking .stats,body.picking #attr{vis
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/kit.js?v=3"></script>
-<script src="js/mvt.js?v=3"></script>
-<script src="js/world.js?v=3"></script>
-<script src="js/app.js?v=3"></script>
+<script src="js/kit.js?v=4"></script>
+<script src="js/mvt.js?v=4"></script>
+<script src="js/world.js?v=4"></script>
+<script src="js/app.js?v=4"></script>
 </body></html>
