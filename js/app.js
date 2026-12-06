@@ -117,7 +117,7 @@ function setupRoute(saved){teardown();
   for(let i=0;i<n;i++){const a=atF(F0,Math.min(L,i*STEP));dense.push([a.x,a.z])}
   for(let k=0;k<2;k++)for(let i=1;i<dense.length-1;i++){dense[i]=[(dense[i-1][0]+2*dense[i][0]+dense[i+1][0])/4,(dense[i-1][1]+2*dense[i][1]+dense[i+1][1])/4]}
   const F=frameOf(dense),N=F.length,len=F[N-1].s;
-  RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
+  RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),cr:new Uint8Array(N),br:new Uint8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
     tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),loadingN:0,builtN:0};
   // corridor cells & tile plan
   for(let i=0;i<N;i+=4){const p=F[i];
@@ -172,23 +172,28 @@ async function buildTile(t,layers){
         const want=Math.min(trees===3?50:20,((x1-x0)*(z1-z0))/(trees===3?150:400)|0);let put=0,tries=0;
         while(put<want&&tries<want*6){tries++;const x=rr(x0,x1),z=rr(z0,z1);if(inC(RT.c50,50,x,z)&&inPoly(x,z,r)){tree(x,z,trees===3&&RNG()<.5?'pine':crownCity());put++}}}
       await slice()}}
-  const TL=layers.transportation;if(TL){const P=tp(t,TL);
-    for(const f of TL.features){if(f.type!==2)continue;const pr=f.props,c=pr.class;if(!(c in RW)||pr.brunnel==='tunnel'||pr.indoor)continue;
+  const TL=layers.transportation;if(TL){const P=tp(t,TL),LS=[];
+    /* pass 1: collect road lines and index vehicle segments (so sidewalks can stop where another road crosses) */
+    TL.features.forEach((f,fi)=>{if(f.type!==2)return;const pr=f.props,c=pr.class;if(!(c in RW)||pr.brunnel==='tunnel'||pr.indoor)return;
       const one=pr.oneway===1||pr.oneway===-1;let w=RW[c];if(one&&w>=9)w=w*.55;if(c==='path'&&pr.subclass==='pedestrian')w=6;
-      for(const part of f.parts){let pts=part.map(p=>P(p[0],p[1]));if(pts.length<2)continue;if(pr.oneway===-1)pts.reverse();
-        if(!pts.some(p=>inC(RT.c100,100,p[0],p[1])))continue;
-        t.mm.r.push(Object.assign(mmItem(pts),{w}));
-        if(c==='path'){ribbon('path',pts,0,w,.11,2);continue}
-        const y=c==='motorway'||c==='trunk'?.13:.1;ribbon('road',pts,0,w,y,5);
-        if(w>=9){if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=1;k<nl;k++)dashes('paint',pts,-w/2+w/nl*k,3,6,y+.012)}
-          else{ribbon('yel',pts,-.12,.12,y+.012,1);ribbon('yel',pts,.12,.12,y+.012,1);const nl=Math.max(1,Math.round(w/2/3.4));for(let k=1;k<nl;k++){dashes('paint',pts,w/2/nl*k,3,6,y+.012);dashes('paint',pts,-w/2/nl*k,3,6,y+.012)}}}
-        if(/primary|secondary|tertiary|trunk/.test(c)){ribbon('walk',pts,w/2+2,4,.16,2);ribbon('curb',pts,w/2+.12,.24,.18,1);if(!one){ribbon('walk',pts,-(w/2+2),4,.16,2);ribbon('curb',pts,-(w/2+.12),.24,.18,1)}
-          if(pr.brunnel==='bridge'){const F=frameOf(pts),o=w/2+4.05,tot=F[F.length-1].s;for(let s=0;s<tot;s+=2.4){const a=atF(F,s),b=atF(F,Math.min(s+2.4,tot));
-            add(U.box,'metal',a.x+a.nx*o,.7,a.z+a.nz*o,{s:[.08,1.1,.08]});boxAlong('metal',a.x+a.nx*o,a.z+a.nz*o,b.x+b.nx*o,b.z+b.nz*o,1.25,.08,.08)}}}
-        if(VEH.has(c))for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],w,one};
+      f.parts.forEach((part,pi)=>{let pts=part.map(p=>P(p[0],p[1]));if(pts.length<2)return;if(pr.oneway===-1)pts.reverse();
+        if(!pts.some(p=>inC(RT.c100,100,p[0],p[1])))return;const rid=t.k+':'+fi+':'+pi,bridge=pr.brunnel==='bridge';LS.push({c,w,one,pts,rid,bridge:pr.brunnel==='bridge'});
+        if(VEH.has(c))for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],w,one,rid,c,bridge};
           const cx=Math.floor(Math.min(a[0],b[0])/25),cx2=Math.floor(Math.max(a[0],b[0])/25),cz=Math.floor(Math.min(a[1],b[1])/25),cz2=Math.floor(Math.max(a[1],b[1])/25);
-          for(let u=cx;u<=cx2;u++)for(let v=cz;v<=cz2;v++){const k=u+','+v;let arr=RT.roadIdx.get(k);if(!arr){arr=[];RT.roadIdx.set(k,arr)}arr.push(seg)}}}
-      await slice()}}
+          for(let u=cx;u<=cx2;u++)for(let v=cz;v<=cz2;v++){const k=u+','+v;let arr=RT.roadIdx.get(k);if(!arr){arr=[];RT.roadIdx.set(k,arr)}arr.push(seg)}}})});
+    /* pass 2: draw */
+    let n=0;for(const L of LS){const {c,w,one,pts}=L;t.mm.r.push(Object.assign(mmItem(pts),{w}));
+      if(c==='path'){ribbon('path',pts,0,w,.11,2);continue}
+      const y=c==='motorway'||c==='trunk'?.13:.1;ribbon('road',pts,0,w,y,5);
+      if(w>=5.5&&c!=='service'){ribbon('paint',pts,w/2-.3,.14,y+.012,1);ribbon('paint',pts,-(w/2-.3),.14,y+.012,1)}
+      if(w>=9){if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=1;k<nl;k++)dashes('paint',pts,-w/2+w/nl*k,3,6,y+.012)}
+        else{ribbon('yel',pts,-.12,.12,y+.012,1);ribbon('yel',pts,.12,.12,y+.012,1);const nl=Math.max(1,Math.round(w/2/3.4));for(let k=1;k<nl;k++){dashes('paint',pts,w/2/nl*k,3,6,y+.012);dashes('paint',pts,-w/2/nl*k,3,6,y+.012)}}}
+      const big=/primary|secondary|tertiary|trunk/.test(c),sw=big?4:c==='minor'?2:0;
+      if(sw)for(const sd of one?[1]:[1,-1])for(const run of sideRuns(L,sd,sw)){const o=sd*(w/2+sw/2);
+        ribbon('walk',run,o,sw,SWH,1.4);ribbon('curb',run,sd*(w/2+.12),.24,SWH+.01,1);wall('curb',run,sd*w/2,y,SWH+.01,-sd);wall('curb',run,sd*(w/2+sw),0,SWH,sd)}
+      if(L.bridge&&big){const F=frameOf(pts),o=w/2+4.05,tot=F[F.length-1].s;for(let s=0;s<tot;s+=2.4){const a=atF(F,s),b=atF(F,Math.min(s+2.4,tot));
+        add(U.box,'metal',a.x+a.nx*o,.7+SWH,a.z+a.nz*o,{s:[.08,1.1,.08]});boxAlong('metal',a.x+a.nx*o,a.z+a.nz*o,b.x+b.nx*o,b.z+b.nz*o,1.25+SWH,.08,.08)}}
+      if(++n%20===0)await slice()}}
   const BL=layers.building;if(BL){const P=tp(t,BL);let k=0;
     for(const f of BL.features){if(f.type!==3)continue;const pr=f.props;if(pr.hide_3d||(pr.render_min_height||0)>2)continue;
       for(const g of mvtPolygons(f.parts)){const ring=g[0].map(p=>P(p[0],p[1]));if(ring.length>3&&Math.hypot(ring[0][0]-ring[ring.length-1][0],ring[0][1]-ring[ring.length-1][1])<.01)ring.pop();
@@ -200,13 +205,19 @@ async function buildTile(t,layers){
         const kind=h>28?(area>2600&&!slim?'o':'a'):(area<130&&h<8?'h':'c');building(kind,h,ring,seed>>>0);t.mm.b.push(mmItem(ring));
         if(++k%25===0)await slice()}}}}
 
+const SWH=.25;   // sidewalk top, 15 cm above the road
+function sideRuns(L,sd,sw){const F=frameOf(L.pts),tot=F[F.length-1].s,runs=[];let cur=null;
+  for(let s=0;s<=tot+.01;s+=2){const a=atF(F,Math.min(s,tot)),o=sd*(L.w/2+sw/2),x=a.x+a.nx*o,z=a.z+a.nz*o;let blocked=false;
+    for(const g of segsNear(x,z,1)){if(g.rid===L.rid)continue;if(segDist(x,z,g)<g.w/2+sw/2-.2){blocked=true;break}}
+    if(!blocked){if(!cur){cur=[];runs.push(cur)}cur.push([a.x,a.z])}else cur=null}
+  return runs.filter(r=>r.length>1)}
 /* sidewalk offset: which side of the road the walker uses, kept smooth along the route */
 function computeOffsets(){if(!RT)return;const F=RT.F,N=RT.N;let changed=false;
   for(let i=0;i<N;i++){if(RT.comp[i])continue;const t=RT.tiles.get(RT.tileOf[i]);if(!t||t.state!==2)continue;
     const p=F[i],tx=p.nz,tz=-p.nx;let best=null,bd=1e9;
     for(const s of segsNear(p.x,p.z,1)){const d=segDist(p.x,p.z,s),sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dot=Math.abs(((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl);
       if(dot>.7&&d<Math.max(3.5,s.w*.35)&&d<bd){bd=d;best=s}}
-    if(best){RT.w[i]=best.w;const bl=Math.hypot(best.bx-best.ax,best.bz-best.az)||1;RT.one[i]=best.one?(((best.bx-best.ax)*tx+(best.bz-best.az)*tz)/bl>0?1:-1):0;
+    if(best){RT.w[i]=best.w;RT.br[i]=best.bridge?1:0;const bl=Math.hypot(best.bx-best.ax,best.bz-best.az)||1;RT.one[i]=best.one?(((best.bx-best.ax)*tx+(best.bz-best.az)*tz)/bl>0?1:-1):0;
       /* nearest parallel carriageway on each side (the other half of a divided road) */
       let bR=46,bL=-46;for(const s of segsNear(p.x,p.z,2)){if(s===best||!(s.w>=5))continue;const sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dt=((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl;if(Math.abs(dt)<.85)continue;
         const dx=s.bx-s.ax,dz=s.bz-s.az,l2=dx*dx+dz*dz||1;let t=((p.x-s.ax)*dx+(p.z-s.az)*dz)/l2;if(t<0||t>1)continue;const lat=(s.ax+dx*t-p.x)*p.nx+(s.az+dz*t-p.z)*p.nz;
@@ -233,10 +244,16 @@ function walkPt(s){const a=atF(RT.F,s),o=oAt(s);return{x:a.x+a.nx*o,z:a.z+a.nz*o
 const CH=150;
 function buildChunk(k){const rt=RT,s0=k*CH,s1=Math.min(RT.len,s0+CH);
   job(async()=>{if(RT!==rt)return;sliceT=performance.now();beginBuild();RNG=mulberry(k*977+13);
-    const pts=[];for(let s=s0;s<=s1+.01;s+=STEP){const w=walkPt(Math.min(s,RT.len));pts.push([w.x,w.z])}
-    if(pts.length>1)ribbon('walk',pts,0,3.2,.17,2);
-    for(let s=s0+5;s<s1;s+=11){const w=walkPt(s);if(Math.abs(w.o)<3)continue;const sd=Math.sign(w.o);tree(w.x-w.a.nx*sd*1.7,w.z-w.a.nz*sd*1.7,crownCity())}
-    for(let s=Math.ceil(s0/32)*32+12;s<s1;s+=32){const w=walkPt(s);if(Math.abs(w.o)<3)continue;const sd=Math.sign(w.o);lamp(w.x-w.a.nx*sd*2.1,w.z-w.a.nz*sd*2.1,-w.a.nx*sd,-w.a.nz*sd)}
+    const runs=[],cross=[];let cur=null,cc=null;
+    for(let s=s0;s<=s1+.01;s+=STEP){const ss=Math.min(s,RT.len),w=walkPt(ss),i=Math.min(RT.N-1,Math.round(ss/STEP));let on=false;
+      if(!RT.br[i])for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;if(Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl)>.6)continue;if(segDist(w.x,w.z,g)<g.w/2-.15){on=true;break}}
+      RT.cr[i]=on?1:0;
+      if(!on){if(!cur){cur=[];runs.push(cur)}cur.push([w.x,w.z]);cc=null}else{if(!cc){cc=[];cross.push(cc)}cc.push(ss);cur=null}}
+    for(const r of runs)if(r.length>1){ribbon('walk',r,0,3.2,SWH+.005,1.4);wall('curb',r,1.6,0,SWH+.005,1);wall('curb',r,-1.6,0,SWH+.005,-1)}
+    for(const c of cross){const a=c[0]-1.5,b=c[c.length-1]+1.5;for(let s=a;s<=b;s+=1.1){const w=walkPt(s);add(U.box,'paint',w.x,.118,w.z,{ry:yawOf(w.a.dx,w.a.dz),s:[.55,.02,4]})}}
+    const nearX=s=>{for(let d=-9;d<=9;d+=3){const j=Math.min(RT.N-1,Math.max(0,Math.round((s+d)/STEP)));if(RT.cr[j])return true}return false};
+    for(let s=s0+5;s<s1;s+=11){const w=walkPt(s);if(Math.abs(w.o)<3||nearX(s)||RT.br[Math.min(RT.N-1,Math.round(s/STEP))])continue;const sd=Math.sign(w.o);tree(w.x-w.a.nx*sd*1.7,w.z-w.a.nz*sd*1.7,crownCity())}
+    for(let s=Math.ceil(s0/32)*32+12;s<s1;s+=32){const w=walkPt(s);if(Math.abs(w.o)<3||nearX(s))continue;const sd=Math.sign(w.o);lamp(w.x-w.a.nx*sd*2.1,w.z-w.a.nz*sd*2.1,-w.a.nx*sd,-w.a.nz*sd)}
     for(const se of [0,RT.len])if(se>=s0&&se<=s1){const w=walkPt(se),ry=yawOf(w.a.dx,w.a.dz),sd=Math.sign(w.o)||1,x=w.x+w.a.nx*sd*2.6,z=w.z+w.a.nz*sd*2.6;
       add(U.box,'metal',x,1.4,z,{ry,s:[4.2,2.8,.12]});add(U.box,'vinyl',x-w.a.nx*sd*1.2,2.85,z-w.a.nz*sd*1.2,{ry,s:[4.4,.1,2.8]});add(U.box,'subway',x,2.4,z,{ry,s:[1.2,.5,.16]})}
     const g=endBuild();if(RT!==rt){dropGroup(g);return}const old=RT.chunks.get(k);if(old&&old!=='pending')dropGroup(old);RT.chunks.set(k,g);scene.add(g)})}
@@ -290,7 +307,7 @@ document.querySelectorAll('[data-d]').forEach(b=>{const [k,v]=b.dataset.d.split(
   b.addEventListener('pointerdown',e=>{e.preventDefault();f();stopRep();repT=setTimeout(()=>{rep=setInterval(f,85)},420)});
   ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,stopRep));
   b.addEventListener('click',e=>{if(e.detail===0)f()})});
-let yaw=null,camO=null;
+let yaw=null,camO=null,camH=.25;
 function reverse(){if(!RT)return;S.dir=-S.dir;S.pos=Math.max(0,RT.len-S.pos);yaw=null;save();marks();stats();people.forEach(p=>placeP(p,true))}
 $('rlabel').onclick=openPicker;$('swap').onclick=()=>{reverse();const [a,b]=ends();toast(a+'에서 '+b+' 쪽으로 걸어요',3000)};
 document.querySelectorAll('[data-tod]').forEach(b=>b.onclick=()=>{S.tod=b.dataset.tod;save();applyLook();marks()});
@@ -384,8 +401,8 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
   const ah=atF(RT.F,s+S.dir*14),oa=oAt(s+S.dir*14),tx=ah.x+ah.nx*oa,tz=ah.z+ah.nz*oa,hx=a.x+a.nx*camO,hz=a.z+a.nz*camO;
   const wantY=Math.atan2(-(tx-hx),-(tz-hz));if(yaw===null)yaw=wantY;yaw+=wrapA(wantY-yaw)*Math.min(1,dt*1.8);
   ph+=PI*dd/(.42+.06*kmh);const by=S.bob?.04*(Math.abs(Math.sin(ph))-.5):0,bx=S.bob?.03*Math.sin(ph):0;
-  mmPos={x:hx,z:hz};
-  cam.position.set(hx+Math.cos(yaw)*bx,1.65+by,hz-Math.sin(yaw)*bx);cam.rotation.set(Math.atan(g)*.45-.03,yaw,0);
+  mmPos={x:hx,z:hz};{const tg=RT.cr[Math.min(RT.N-1,Math.round(s/STEP))]?.1:SWH;camH+=(tg-camH)*Math.min(1,dt*3)}
+  cam.position.set(hx+Math.cos(yaw)*bx,1.65+camH+by,hz-Math.sin(yaw)*bx);cam.rotation.set(Math.atan(g)*.45-.03,yaw,0);
   const cp=cam.position;
   if(ground)ground.position.set(Math.round(cp.x/100)*100,0,Math.round(cp.z/100)*100);
   for(const k of CARS){const u=k.userData;if(!k.visible||u.s==null){if(Math.random()<dt*1.5)placeCar(k);continue}
@@ -396,7 +413,7 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
     const w=walkPt(u.s);u.ph+=Math.abs(u.v)*dt*4.4;const r=u.rig,sn=Math.sin(u.ph),cs=Math.cos(u.ph);
     r.hL.rotation.x=-sn*.42;r.hR.rotation.x=sn*.42;r.kL.rotation.x=.06+Math.pow(Math.max(0,cs),1.5)*.85;r.kR.rotation.x=.06+Math.pow(Math.max(0,-cs),1.5)*.85;
     r.sL.rotation.x=sn*.38;r.sR.rotation.x=-sn*.38;r.eL.rotation.x=-.25-Math.max(0,-sn)*.25;r.eR.rotation.x=-.25-Math.max(0,sn)*.25;r.b.rotation.y=sn*.06;r.b.position.y=.025*Math.abs(cs);
-    p.position.set(w.x+w.a.nx*u.lat,.17+.03*Math.abs(Math.cos(u.ph)),w.z+w.a.nz*u.lat);p.rotation.y=u.v>0?Math.atan2(w.a.dx,w.a.dz):Math.atan2(-w.a.dx,-w.a.dz)}
+    p.position.set(w.x+w.a.nx*u.lat,(RT.cr[Math.min(RT.N-1,Math.round(u.s/STEP))]?.1:SWH)+.025*Math.abs(Math.cos(u.ph)),w.z+w.a.nz*u.lat);p.rotation.y=u.v>0?Math.atan2(w.a.dx,w.a.dz):Math.atan2(-w.a.dx,-w.a.dz)}
   sky.position.copy(cp);stars.position.copy(cp);clouds.position.copy(cp);clouds.rotation.y+=dt*.0015;far.position.set(cp.x,0,cp.z);
   const fx=-Math.sin(yaw),fz=-Math.cos(yaw);sun.target.position.set(cp.x+fx*28,0,cp.z+fz*28);sunTmp.copy(skyU.sunD.value).multiplyScalar(160);if(sunTmp.y<25)sunTmp.y=25;sun.position.copy(sun.target.position).add(sunTmp);
   if(parts.visible){const pp=SEA[S.sea].p,t=now*.001;

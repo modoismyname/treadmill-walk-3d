@@ -53,6 +53,12 @@ function ribbon(mk,pts,off,w,y,tile){if(pts.length<2)return;const F=frameOf(pts)
     const aL=[a.x+a.nx*(ao-ah),y,a.z+a.nz*(ao-ah)],aR=[a.x+a.nx*(ao+ah),y,a.z+a.nz*(ao+ah)],bL=[b.x+b.nx*(bo-bh),y,b.z+b.nz*(bo-bh)],bR=[b.x+b.nx*(bo+bh),y,b.z+b.nz*(bo+bh)];
     const va=a.s/tile,vb=b.s/tile,uw=w/tile,cx=(a.x+b.x)/2,cz=(a.z+b.z)/2;
     T(mk,cx,cz,aL,aR,bR,[0,va],[uw,va],[uw,vb],0,1,0);T(mk,cx,cz,aL,bR,bL,[0,va],[uw,vb],[0,vb],0,1,0)}}
+/* vertical face along a polyline at a lateral offset (curb sides); face = +1 faces right of travel, -1 left */
+function wall(mk,pts,off,y0,y1,face){if(pts.length<2)return;const F=frameOf(pts);
+  for(let i=0;i<F.length-1;i++){const a=F[i],b=F[i+1],ao=off*a.m,bo=off*b.m;
+    const p0=[a.x+a.nx*ao,y0,a.z+a.nz*ao],p1=[b.x+b.nx*bo,y0,b.z+b.nz*bo],p2=[b.x+b.nx*bo,y1,b.z+b.nz*bo],p3=[a.x+a.nx*ao,y1,a.z+a.nz*ao];
+    const nx=(a.nx+b.nx)/2*face,nz=(a.nz+b.nz)/2*face,cx=(a.x+b.x)/2,cz=(a.z+b.z)/2,va=a.s/2,vb=b.s/2,h=(y1-y0)*2;
+    T(mk,cx,cz,p0,p1,p2,[va,0],[vb,0],[vb,h],nx,0,nz);T(mk,cx,cz,p0,p2,p3,[va,0],[vb,h],[va,h],nx,0,nz)}}
 function dashes(mk,pts,off,len,gap,y){const F=frameOf(pts),tot=F[F.length-1].s;
   for(let s=gap/2;s+len<tot;s+=len+gap){const a=atF(F,s),b=atF(F,s+len);boxAlong(mk,a.x+a.nx*off,a.z+a.nz*off,b.x+b.nx*off,b.z+b.nz*off,y,.02,.15)}}
 
@@ -92,6 +98,13 @@ function inPoly(x,z,ring){let c=false;for(let i=0,j=ring.length-1;i<ring.length;
 /* extra materials for the map scene */
 {const gt=TX.grass.clone();gt.needsUpdate=true;gt.repeat.set(5000/7,5000/7);MT.ground=SM(0xffffff,{map:gt})}
 MT.grass2=SM(0xffffff,{map:TX.grass});MT.path=SM(0xd9cfbf,{map:TX.paver});
+/* Korean sidewalk blocks: running-bond rectangles in grey-red/brown, clearly apart from asphalt and snow */
+TX.blocks=cvs(256,256,(g)=>{g.fillStyle='#6f625b';g.fillRect(0,0,256,256);const C=['#a08c82','#968278','#ab9a90','#8c7a72','#9e8f87','#b0a49b','#948780','#a5897d'];
+  for(let r=0;r<8;r++)for(let c=-1;c<5;c++){const x=c*64+(r%2?32:0)+2,y=r*32+2;g.fillStyle=C[(r*7+c*3+12)%C.length];g.fillRect(x,y,60,28);
+    g.fillStyle='rgba(255,255,255,.07)';g.fillRect(x,y,60,3);g.fillStyle='rgba(0,0,0,.08)';g.fillRect(x,y+25,60,3)}
+  noise(g,256,256,1600,['rgba(0,0,0,.07)','rgba(255,255,255,.06)'],2)});
+MT.walk.map=TX.blocks;MT.walk.color.set(0xffffff);MT.walk.needsUpdate=true;
+MT.curb.color.copy(lin(0xa8a49c));MT.curb.map=TX.asph;MT.curb.needsUpdate=true;
 MT.water=SM(0x2f5e74,{roughness:.08,metalness:.25});
 MT.subway=SM(0x1f8a5b,{emissive:lin(0x1f8a5b),emissiveIntensity:.3});
 for(const k of ['conc','grass2','f1','water'])Object.assign(MT[k],{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
@@ -99,5 +112,5 @@ for(const k of ['road','path','yel','paint'])Object.assign(MT[k],{polygonOffset:
 for(const k of ['walk','curb'])Object.assign(MT[k],{polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
 ['grass2','path','water','ground'].forEach(k=>NOCAST.add(k));
 {const base=applyLook;applyLook=function(){base();const e=SEA[S.sea];
-  MT.ground.color.copy(lin(e.grass)).multiplyScalar(.78);MT.grass2.color.copy(lin(e.grass));
+  if(S.sea==='winter'){MT.ground.color.copy(lin(0xc9cfd2));MT.grass2.color.copy(lin(0xdde3e6))}else{MT.ground.color.copy(lin(e.grass)).multiplyScalar(.78);MT.grass2.color.copy(lin(e.grass))}
   MT.water.color.copy(lin(S.sea==='winter'?0x3e6878:0x2f5e74));MT.water.envMapIntensity=1}}
