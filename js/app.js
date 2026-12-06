@@ -312,14 +312,17 @@ const MM=$('mini'),MX=MM.getContext('2d');let mmT=1,mmPos=null;
 function drawMini(){const r=MM.getBoundingClientRect(),dp=Math.min(2,devicePixelRatio||1),W=Math.round(r.width*dp),H=Math.round(r.height*dp);if(!W)return;
   if(MM.width!==W||MM.height!==H){MM.width=W;MM.height=H}
   const g=MX;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);if(!RT)return;
-  let cx,cz,k;const me=mmPos||{x:0,z:0};
+  let cx,cz,k;const me=mmPos||{x:0,z:0},hx=-Math.sin(yaw||0),hz=-Math.cos(yaw||0);
+  /* heading-up: rotate the plan so the walking direction points to the top */
+  const phi=-PI/2-Math.atan2(hz,hx),co=Math.cos(phi),si=Math.sin(phi);
   if(S.mini==='all'){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<RT.N;i+=5){const p=RT.F[i];x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z)}
-    cx=(x0+x1)/2;cz=(z0+z1)/2;k=Math.min(W,H)*.82/Math.max(80,x1-x0,z1-z0)}
-  else{cx=me.x;cz=me.z;k=Math.min(W,H)/2/200}
-  const X=x=>(x-cx)*k+W/2,Y=z=>(z-cz)*k+H/2,vx0=cx-W/2/k,vx1=cx+W/2/k,vz0=cz-H/2/k,vz1=cz+H/2/k;
+    cx=(x0+x1)/2;cz=(z0+z1)/2;let rad=40;for(let i=0;i<RT.N;i+=5){const p=RT.F[i];rad=Math.max(rad,Math.hypot(p.x-cx,p.z-cz))}k=Math.min(W,H)*.42/rad}
+  else{k=Math.min(W,H)/2/200;cx=me.x+hx*200*.3;cz=me.z+hz*200*.3}
+  const rx=(x,z)=>{const dx=(x-cx)*k,dz=(z-cz)*k;return[W/2+dx*co-dz*si,H/2+dx*si+dz*co]};
+  const X=x=>x,Y=z=>z;const vr=Math.hypot(W,H)/2/k,vx0=cx-vr,vx1=cx+vr,vz0=cz-vr,vz1=cz+vr;
   const vis=it=>it.x1>=vx0&&it.x0<=vx1&&it.z1>=vz0&&it.z0<=vz1;
-  const poly=pts=>{g.beginPath();pts.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.closePath()};
-  const line=pts=>{g.beginPath();pts.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])))};
+  const poly=pts=>{g.beginPath();pts.forEach((p,i)=>{const q=rx(p[0],p[1]);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.closePath()};
+  const line=pts=>{g.beginPath();pts.forEach((p,i)=>{const q=rx(p[0],p[1]);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])})};
   const tiles=[...RT.tiles.values()].filter(t=>t.mm);
   g.fillStyle='rgba(70,130,170,.75)';for(const t of tiles)for(const it of t.mm.w)if(vis(it)){poly(it.p);g.fill()}
   g.lineCap='round';g.lineJoin='round';
@@ -330,14 +333,18 @@ function drawMini(){const r=MM.getBoundingClientRect(),dp=Math.min(2,devicePixel
   g.lineWidth=Math.max(3*dp,4*k);g.strokeStyle='rgba(255,207,58,.9)';line(pts);g.stroke();
   const u=pathS(),done=[];for(let i=0;i<RT.N;i+=2){const s=RT.F[i].s;if(S.dir>0?s<=u:s>=u)done.push([RT.F[i].x,RT.F[i].z])}
   if(done.length>1){g.strokeStyle='rgba(255,255,255,.95)';line(done);g.stroke()}
-  for(const [i,lab] of [[0,RT.saved.a.n],[RT.N-1,RT.saved.b.n]]){const p=RT.F[i];g.fillStyle='#fff';g.strokeStyle='#0b1214';g.lineWidth=2*dp;g.beginPath();g.arc(X(p.x),Y(p.z),5*dp,0,7);g.fill();g.stroke();
-    g.font=`600 ${12*dp}px "IBM Plex Sans KR",system-ui`;g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.7)';g.lineWidth=3*dp;g.textAlign='center';g.strokeText(lab,X(p.x),Y(p.z)-9*dp);g.fillText(lab,X(p.x),Y(p.z)-9*dp)}
+  for(const [i,lab] of [[0,RT.saved.a.n],[RT.N-1,RT.saved.b.n]]){const p=RT.F[i],q=rx(p.x,p.z);g.fillStyle='#fff';g.strokeStyle='#0b1214';g.lineWidth=2*dp;g.beginPath();g.arc(q[0],q[1],5*dp,0,7);g.fill();g.stroke();
+    g.font=`600 ${12*dp}px "IBM Plex Sans KR",system-ui`;g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.7)';g.lineWidth=3*dp;g.textAlign='center';g.strokeText(lab,q[0],q[1]-9*dp);g.fillText(lab,q[0],q[1]-9*dp)}
   // me: dot + heading wedge
-  const mx=X(me.x),mz=Y(me.z),hx=-Math.sin(yaw||0),hz=-Math.cos(yaw||0),a=Math.atan2(hz,hx);
+  const [mx,mz]=rx(me.x,me.z),a=-PI/2;
   g.fillStyle='rgba(255,207,58,.35)';g.beginPath();g.moveTo(mx,mz);g.arc(mx,mz,26*dp,a-.5,a+.5);g.closePath();g.fill();
   g.fillStyle='#ffcf3a';g.strokeStyle='#0b1214';g.lineWidth=2.5*dp;g.beginPath();g.arc(mx,mz,7*dp,0,7);g.fill();g.stroke();
   // north arrow
-  g.fillStyle='rgba(255,255,255,.85)';g.font=`700 ${11*dp}px system-ui`;g.textAlign='center';g.fillText('N',W-14*dp,18*dp);g.beginPath();g.moveTo(W-14*dp,22*dp);g.lineTo(W-18*dp,30*dp);g.lineTo(W-10*dp,30*dp);g.closePath();g.fill()}
+  /* compass: N follows true north as the map turns */
+  const cr=11*dp,ccx=W-cr-6*dp,ccy=cr+6*dp,nx=si,ny=-co;
+  g.fillStyle='rgba(0,0,0,.45)';g.beginPath();g.arc(ccx,ccy,cr,0,7);g.fill();
+  g.fillStyle='#ff6b5a';g.beginPath();g.moveTo(ccx+nx*cr*.85,ccy+ny*cr*.85);g.lineTo(ccx-ny*cr*.35,ccy+nx*cr*.35);g.lineTo(ccx+ny*cr*.35,ccy-nx*cr*.35);g.closePath();g.fill();
+  g.fillStyle='#fff';g.font=`700 ${9*dp}px system-ui`;g.textAlign='center';g.textBaseline='middle';g.fillText('N',ccx-nx*cr*.28,ccy-ny*cr*.28);g.textBaseline='alphabetic'}
 function miniLabel(){$('minil').textContent=S.mini==='all'?'전체 경로':'주변 400m'}
 $('minibox').onclick=e=>{e.stopPropagation();S.mini=S.mini==='all'?'near':'all';save();miniLabel();drawMini()};
 
@@ -372,7 +379,7 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
     const p=atF(RT.F,u.s);k.position.set(p.x+p.nx*u.lat,.1,p.z+p.nz*u.lat);k.rotation.set(0,u.v>0?Math.atan2(-p.dx,-p.dz):Math.atan2(p.dx,p.dz),0)}
   for(const p of people){const u=p.userData;if(u.s==null){placeP(p,true)}u.s+=u.v*dt;if(u.s<1||u.s>RT.len-1||Math.abs(u.s-s)>260)placeP(p);
     const w=walkPt(u.s);u.ph+=Math.abs(u.v)*dt*4.4;const r=u.rig,sn=Math.sin(u.ph),cs=Math.cos(u.ph);
-    r.hL.rotation.x=-sn*.42;r.hR.rotation.x=sn*.42;r.kL.rotation.x=.08+Math.max(0,-cs)*.75;r.kR.rotation.x=.08+Math.max(0,cs)*.75;
+    r.hL.rotation.x=-sn*.42;r.hR.rotation.x=sn*.42;r.kL.rotation.x=.06+Math.pow(Math.max(0,cs),1.5)*.85;r.kR.rotation.x=.06+Math.pow(Math.max(0,-cs),1.5)*.85;
     r.sL.rotation.x=sn*.38;r.sR.rotation.x=-sn*.38;r.eL.rotation.x=-.25-Math.max(0,-sn)*.25;r.eR.rotation.x=-.25-Math.max(0,sn)*.25;r.b.rotation.y=sn*.06;r.b.position.y=.025*Math.abs(cs);
     p.position.set(w.x+w.a.nx*u.lat,.17+.03*Math.abs(Math.cos(u.ph)),w.z+w.a.nz*u.lat);p.rotation.y=u.v>0?Math.atan2(w.a.dx,w.a.dz):Math.atan2(-w.a.dx,-w.a.dz)}
   sky.position.copy(cp);stars.position.copy(cp);clouds.position.copy(cp);clouds.rotation.y+=dt*.0015;far.position.set(cp.x,0,cp.z);
