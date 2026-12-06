@@ -117,7 +117,7 @@ function setupRoute(saved){teardown();
   for(let i=0;i<n;i++){const a=atF(F0,Math.min(L,i*STEP));dense.push([a.x,a.z])}
   for(let k=0;k<2;k++)for(let i=1;i<dense.length-1;i++){dense[i]=[(dense[i-1][0]+2*dense[i][0]+dense[i+1][0])/4,(dense[i-1][1]+2*dense[i][1]+dense[i+1][1])/4]}
   const F=frameOf(dense),N=F.length,len=F[N-1].s;
-  RT={saved,F,N,len,w:new Float32Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
+  RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
     tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),loadingN:0,builtN:0};
   // corridor cells & tile plan
   for(let i=0;i<N;i+=4){const p=F[i];
@@ -185,7 +185,7 @@ async function buildTile(t,layers){
         if(/primary|secondary|tertiary|trunk/.test(c)){ribbon('walk',pts,w/2+2,4,.16,2);ribbon('curb',pts,w/2+.12,.24,.18,1);if(!one){ribbon('walk',pts,-(w/2+2),4,.16,2);ribbon('curb',pts,-(w/2+.12),.24,.18,1)}
           if(pr.brunnel==='bridge'){const F=frameOf(pts),o=w/2+4.05,tot=F[F.length-1].s;for(let s=0;s<tot;s+=2.4){const a=atF(F,s),b=atF(F,Math.min(s+2.4,tot));
             add(U.box,'metal',a.x+a.nx*o,.7,a.z+a.nz*o,{s:[.08,1.1,.08]});boxAlong('metal',a.x+a.nx*o,a.z+a.nz*o,b.x+b.nx*o,b.z+b.nz*o,1.25,.08,.08)}}}
-        if(VEH.has(c))for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],w};
+        if(VEH.has(c))for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],w,one};
           const cx=Math.floor(Math.min(a[0],b[0])/25),cx2=Math.floor(Math.max(a[0],b[0])/25),cz=Math.floor(Math.min(a[1],b[1])/25),cz2=Math.floor(Math.max(a[1],b[1])/25);
           for(let u=cx;u<=cx2;u++)for(let v=cz;v<=cz2;v++){const k=u+','+v;let arr=RT.roadIdx.get(k);if(!arr){arr=[];RT.roadIdx.set(k,arr)}arr.push(seg)}}}
       await slice()}}
@@ -206,7 +206,13 @@ function computeOffsets(){if(!RT)return;const F=RT.F,N=RT.N;let changed=false;
     const p=F[i],tx=p.nz,tz=-p.nx;let best=null,bd=1e9;
     for(const s of segsNear(p.x,p.z,1)){const d=segDist(p.x,p.z,s),sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dot=Math.abs(((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl);
       if(dot>.7&&d<Math.max(3.5,s.w*.35)&&d<bd){bd=d;best=s}}
-    if(best){RT.w[i]=best.w;const off=best.w/2+2.2,cl=[];
+    if(best){RT.w[i]=best.w;const bl=Math.hypot(best.bx-best.ax,best.bz-best.az)||1;RT.one[i]=best.one?(((best.bx-best.ax)*tx+(best.bz-best.az)*tz)/bl>0?1:-1):0;
+      /* nearest parallel carriageway on each side (the other half of a divided road) */
+      let bR=46,bL=-46;for(const s of segsNear(p.x,p.z,2)){if(s===best||!(s.w>=5))continue;const sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dt=((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl;if(Math.abs(dt)<.85)continue;
+        const dx=s.bx-s.ax,dz=s.bz-s.az,l2=dx*dx+dz*dz||1;let t=((p.x-s.ax)*dx+(p.z-s.az)*dz)/l2;if(t<0||t>1)continue;const lat=(s.ax+dx*t-p.x)*p.nx+(s.az+dz*t-p.z)*p.nz;
+        if(Math.abs(lat)<best.w/2+s.w/2-.5)continue;const d=s.one?(dt>0?1:-1):0;
+        if(lat>0&&lat<bR){bR=lat;RT.plR[i]=lat;RT.pwR[i]=s.w;RT.pdR[i]=d}if(lat<0&&lat>bL){bL=lat;RT.plL[i]=lat;RT.pwL[i]=s.w;RT.pdL[i]=d}}
+      const off=best.w/2+2.2,cl=[];
       for(const sd of [1,-1]){const qx=p.x+p.nx*off*sd,qz=p.z+p.nz*off*sd;let m=30;
         for(const s of segsNear(qx,qz,2)){if(segDist(p.x,p.z,s)<best.w/2+.6)continue;m=Math.min(m,segDist(qx,qz,s)-s.w/2)}cl.push(m)}
       RT.side[i]=cl[0]>=cl[1]-.5?1:-1}else{RT.w[i]=0;RT.side[i]=0}
@@ -251,10 +257,18 @@ let READY=false;
 function loadStatus(on,d,n){const el=$('load');el.hidden=!on;if(on)el.textContent=n?`거리 만드는 중… ${d}/${n}`:'거리 만드는 중…'}
 
 /* ---------- cars & people on this street ---------- */
-const CARS=cars.slice();for(let n=0;n<7;n++){const c=cars[n%cars.length].clone();scene.add(c);CARS.push(c)}
-function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<12;tries++){const s=c+mr(-220,320);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
-    if(!RT.ready[i]||RT.w[i]<9)continue;const half=RT.w[i]/2,sd=Math.sign(RT.o[i])||1,lanes=Math.max(1,Math.round(half/3.4)),ln=Math.random()*lanes|0,near=Math.random()<.5;
-    u.lat=(near?sd:-sd)*(half-1.7-ln*3.4);u.s=s;u.v=Math.sign(u.lat)*mr(8,14);k.visible=true;return}
+const CARS=cars.slice();for(let n=0;n<11;n++){const c=cars[n%cars.length].clone();scene.add(c);CARS.push(c)}
+function lanesAt(i){const L=[];if(!RT.ready[i])return L;
+  const road=(c,w,one)=>{if(!(w>=5))return;if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=0;k<nl;k++)L.push({lat:c-w/2+w/nl*(k+.5),dir:one})}
+    else{const nl=Math.max(1,Math.round(w/2/3.4));for(let k=0;k<nl;k++){const o=w/2/nl*(k+.5);L.push({lat:c+o,dir:1},{lat:c-o,dir:-1})}}};
+  if(RT.w[i])road(0,RT.w[i],RT.one[i]);
+  const sd=Math.sign(RT.o[i])||1;if(sd>0){if(RT.pwL[i])road(RT.plL[i],RT.pwL[i],RT.pdL[i])}else if(RT.pwR[i])road(RT.plR[i],RT.pwR[i],RT.pdR[i]);
+  return L}
+function laneOK(i,u){for(const l of lanesAt(i))if(l.dir===u.dir&&Math.abs(l.lat-u.lat)<1.6)return l;return null}
+function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<10;tries++){const s=c+S.dir*mr(-60,260);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
+    const L=lanesAt(i);if(!L.length)continue;const l=L[Math.random()*L.length|0];
+    if(CARS.some(o=>o!==k&&o.visible&&o.userData.dir===l.dir&&Math.abs(o.userData.lat-l.lat)<1.6&&Math.abs(o.userData.s-s)<14))continue;
+    u.lat=l.lat;u.dir=l.dir;u.s=s;u.v=l.dir*mr(8,14);k.visible=true;return}
   k.visible=false;u.s=null}
 function placeP(p,init){if(!RT)return;const u=p.userData,c=pathS(),ah=S.dir;let t=c+ah*(init?mr(15,220):mr(140,230));
   if(t<8||t>RT.len-8){t=mr(8,RT.len-8);if(Math.abs(t-c)<12)t=Math.min(RT.len-8,c+25)}u.s=t;u.v=(Math.random()<.5?1:-1)*mr(1,1.45);u.lat=(u.v>0?1:-1)*mr(.7,1.2)}
@@ -374,8 +388,9 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
   cam.position.set(hx+Math.cos(yaw)*bx,1.65+by,hz-Math.sin(yaw)*bx);cam.rotation.set(Math.atan(g)*.45-.03,yaw,0);
   const cp=cam.position;
   if(ground)ground.position.set(Math.round(cp.x/100)*100,0,Math.round(cp.z/100)*100);
-  for(const k of CARS){const u=k.userData;if(!k.visible||u.s==null){if(Math.random()<dt*.5)placeCar(k);continue}
-    u.s+=u.v*dt;const i=Math.floor(u.s/STEP);if(u.s<2||u.s>RT.len-2||!RT.ready[i]||RT.w[i]<9||Math.abs(u.s-s)>420){placeCar(k);continue}
+  for(const k of CARS){const u=k.userData;if(!k.visible||u.s==null){if(Math.random()<dt*1.5)placeCar(k);continue}
+    u.s+=u.v*dt;const i=Math.floor(u.s/STEP);if(u.s<2||u.s>RT.len-2||Math.abs(u.s-s)>320){placeCar(k);continue}
+    const l=laneOK(i,u);if(!l){k.visible=false;u.s=null;continue}u.lat+=(l.lat-u.lat)*Math.min(1,dt*2);
     const p=atF(RT.F,u.s);k.position.set(p.x+p.nx*u.lat,.1,p.z+p.nz*u.lat);k.rotation.set(0,u.v>0?Math.atan2(-p.dx,-p.dz):Math.atan2(p.dx,p.dz),0)}
   for(const p of people){const u=p.userData;if(u.s==null){placeP(p,true)}u.s+=u.v*dt;if(u.s<1||u.s>RT.len-1||Math.abs(u.s-s)>260)placeP(p);
     const w=walkPt(u.s);u.ph+=Math.abs(u.v)*dt*4.4;const r=u.rig,sn=Math.sin(u.ph),cs=Math.cos(u.ph);
