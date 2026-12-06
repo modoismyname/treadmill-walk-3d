@@ -246,7 +246,7 @@ function buildChunk(k){const rt=RT,s0=k*CH,s1=Math.min(RT.len,s0+CH);
   job(async()=>{if(RT!==rt)return;sliceT=performance.now();beginBuild();RNG=mulberry(k*977+13);
     const runs=[],cross=[];let cur=null,cc=null;
     for(let s=s0;s<=s1+.01;s+=STEP){const ss=Math.min(s,RT.len),w=walkPt(ss),i=Math.min(RT.N-1,Math.round(ss/STEP));let on=false;
-      if(!RT.br[i])for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;if(Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl)>.6)continue;if(segDist(w.x,w.z,g)<g.w/2-.15){on=true;break}}
+      if(!RT.br[i])for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;if(Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl)>.87)continue;if(segDist(w.x,w.z,g)<g.w/2-.15){on=true;break}}
       RT.cr[i]=on?1:0;
       if(!on){if(!cur){cur=[];runs.push(cur)}cur.push([w.x,w.z]);cc=null}else{if(!cc){cc=[];cross.push(cc)}cc.push(ss);cur=null}}
     for(const r of runs)if(r.length>1){ribbon('walk',r,0,3.2,SWH+.005,1.4);wall('curb',r,1.6,0,SWH+.005,1);wall('curb',r,-1.6,0,SWH+.005,-1)}
@@ -282,10 +282,18 @@ function lanesAt(i){const L=[];if(!RT.ready[i])return L;
   const sd=Math.sign(RT.o[i])||1;if(sd>0){if(RT.pwL[i])road(RT.plL[i],RT.pwL[i],RT.pdL[i])}else if(RT.pwR[i])road(RT.plR[i],RT.pwR[i],RT.pdR[i]);
   const wo=RT.o[i];return L.filter(l=>Math.abs(l.lat-wo)>=3.6)}
 function laneOK(i,u){for(const l of lanesAt(i))if(l.dir===u.dir&&Math.abs(l.lat-u.lat)<1.6)return l;return null}
+const crAt=x=>RT.cr[Math.min(RT.N-1,Math.max(0,Math.round(x/STEP)))];
+/* cars stop before any crosswalk the walker has not crossed yet, and keep a gap to the car ahead */
+function carTarget(k,u,s){const d=u.dir,ws=pathS();let lim=u.cr,a=0;
+  while(a<30&&crAt(u.s+d*a))a+=1.5; /* already on a zebra: drive off it */
+  for(;a<=34;a+=1.5){const q=u.s+d*a;if(crAt(q)){if((q-ws)*S.dir>-6)lim=Math.min(lim,Math.max(0,a-4)*.9);break}}
+  for(const o of CARS){const v=o.userData;if(o===k||!o.visible||v.s==null||v.dir!==d||Math.abs(v.lat-u.lat)>=1.6)continue;const g=(v.s-u.s)*d;if(g>0&&g<40)lim=Math.min(lim,Math.max(0,g-8)*.9)}
+  return lim}
 function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<10;tries++){const s=c+S.dir*mr(-60,260);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
+    if(crAt(s-8)||crAt(s)||crAt(s+8))continue;
     const L=lanesAt(i);if(!L.length)continue;const l=L[Math.random()*L.length|0];
     if(CARS.some(o=>o!==k&&o.visible&&o.userData.dir===l.dir&&Math.abs(o.userData.lat-l.lat)<1.6&&Math.abs(o.userData.s-s)<14))continue;
-    u.lat=l.lat;u.dir=l.dir;u.s=s;u.v=l.dir*mr(8,14);k.visible=true;return}
+    u.lat=l.lat;u.dir=l.dir;u.s=s;u.cr=mr(8,14);u.v=l.dir*u.cr;k.visible=true;return}
   k.visible=false;u.s=null}
 function placeP(p,init){if(!RT)return;const u=p.userData,c=pathS(),ah=S.dir;let t=c+ah*(init?mr(15,220):mr(140,230));
   if(t<8||t>RT.len-8){t=mr(8,RT.len-8);if(Math.abs(t-c)<12)t=Math.min(RT.len-8,c+25)}u.s=t;u.v=(Math.random()<.5?1:-1)*mr(1,1.45);u.lat=(u.v>0?1:-1)*mr(.7,1.2)}
@@ -406,9 +414,10 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
   const cp=cam.position;
   if(ground)ground.position.set(Math.round(cp.x/100)*100,0,Math.round(cp.z/100)*100);
   for(const k of CARS){const u=k.userData;if(!k.visible||u.s==null){if(Math.random()<dt*1.5)placeCar(k);continue}
+    {const sp=Math.abs(u.v),tg=carTarget(k,u,s);u.v=u.dir*Math.max(0,sp+Math.max(-9*dt,Math.min(3*dt,tg-sp)))}
     u.s+=u.v*dt;const i=Math.floor(u.s/STEP);if(u.s<2||u.s>RT.len-2||Math.abs(u.s-s)>320){placeCar(k);continue}
     const l=laneOK(i,u);if(!l){k.visible=false;u.s=null;continue}u.lat+=(l.lat-u.lat)*Math.min(1,dt*2);
-    const p=atF(RT.F,u.s);k.position.set(p.x+p.nx*u.lat,.1,p.z+p.nz*u.lat);k.rotation.set(0,u.v>0?Math.atan2(-p.dx,-p.dz):Math.atan2(p.dx,p.dz),0)}
+    const p=atF(RT.F,u.s);k.position.set(p.x+p.nx*u.lat,.1,p.z+p.nz*u.lat);k.rotation.set(0,u.dir>0?Math.atan2(-p.dx,-p.dz):Math.atan2(p.dx,p.dz),0)}
   for(const p of people){const u=p.userData;if(u.s==null){placeP(p,true)}u.s+=u.v*dt;if(u.s<1||u.s>RT.len-1||Math.abs(u.s-s)>260)placeP(p);
     const w=walkPt(u.s);u.ph+=Math.abs(u.v)*dt*4.4;const r=u.rig,sn=Math.sin(u.ph),cs=Math.cos(u.ph);
     r.hL.rotation.x=-sn*.42;r.hR.rotation.x=sn*.42;r.kL.rotation.x=.06+Math.pow(Math.max(0,cs),1.5)*.85;r.kR.rotation.x=.06+Math.pow(Math.max(0,-cs),1.5)*.85;
