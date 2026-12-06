@@ -117,7 +117,7 @@ function setupRoute(saved){teardown();
   for(let i=0;i<n;i++){const a=atF(F0,Math.min(L,i*STEP));dense.push([a.x,a.z])}
   for(let k=0;k<2;k++)for(let i=1;i<dense.length-1;i++){dense[i]=[(dense[i-1][0]+2*dense[i][0]+dense[i+1][0])/4,(dense[i-1][1]+2*dense[i][1]+dense[i+1][1])/4]}
   const F=frameOf(dense),N=F.length,len=F[N-1].s;
-  RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),cr:new Uint8Array(N),br:new Uint8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
+  RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),rc:new Float32Array(N),cr:new Uint8Array(N),br:new Uint8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
     tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),loadingN:0,builtN:0};
   // corridor cells & tile plan
   for(let i=0;i<N;i+=4){const p=F[i];
@@ -217,7 +217,7 @@ function computeOffsets(){if(!RT)return;const F=RT.F,N=RT.N;let changed=false;
     const p=F[i],tx=p.nz,tz=-p.nx;let best=null,bd=1e9;
     for(const s of segsNear(p.x,p.z,1)){const d=segDist(p.x,p.z,s),sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dot=Math.abs(((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl);
       if(dot>.7&&d<Math.max(3.5,s.w*.35)&&d<bd){bd=d;best=s}}
-    if(best){RT.w[i]=best.w;RT.br[i]=best.bridge?1:0;const bl=Math.hypot(best.bx-best.ax,best.bz-best.az)||1;RT.one[i]=best.one?(((best.bx-best.ax)*tx+(best.bz-best.az)*tz)/bl>0?1:-1):0;
+    if(best){RT.w[i]=best.w;RT.br[i]=best.bridge?1:0;{const dx=best.bx-best.ax,dz=best.bz-best.az,l2=dx*dx+dz*dz||1;let t=((p.x-best.ax)*dx+(p.z-best.az)*dz)/l2;t=Math.max(0,Math.min(1,t));RT.rc[i]=(best.ax+dx*t-p.x)*p.nx+(best.az+dz*t-p.z)*p.nz}const bl=Math.hypot(best.bx-best.ax,best.bz-best.az)||1;RT.one[i]=best.one?(((best.bx-best.ax)*tx+(best.bz-best.az)*tz)/bl>0?1:-1):0;
       /* nearest parallel carriageway on each side (the other half of a divided road) */
       let bR=46,bL=-46;for(const s of segsNear(p.x,p.z,2)){if(s===best||!(s.w>=5))continue;const sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dt=((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl;if(Math.abs(dt)<.85)continue;
         const dx=s.bx-s.ax,dz=s.bz-s.az,l2=dx*dx+dz*dz||1;let t=((p.x-s.ax)*dx+(p.z-s.az)*dz)/l2;if(t<0||t>1)continue;const lat=(s.ax+dx*t-p.x)*p.nx+(s.az+dz*t-p.z)*p.nz;
@@ -278,9 +278,9 @@ const CARS=cars.slice();for(let n=0;n<11;n++){const c=cars[n%cars.length].clone(
 function lanesAt(i){const L=[];if(!RT.ready[i])return L;
   const road=(c,w,one)=>{if(!(w>=5))return;if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=0;k<nl;k++)L.push({lat:c-w/2+w/nl*(k+.5),dir:one})}
     else{const nl=Math.max(1,Math.round(w/2/3.4));for(let k=0;k<nl;k++){const o=w/2/nl*(k+.5);L.push({lat:c+o,dir:1},{lat:c-o,dir:-1})}}};
-  if(RT.w[i])road(0,RT.w[i],RT.one[i]);
+  if(RT.w[i])road(RT.rc[i],RT.w[i],RT.one[i]);
   const sd=Math.sign(RT.o[i])||1;if(sd>0){if(RT.pwL[i])road(RT.plL[i],RT.pwL[i],RT.pdL[i])}else if(RT.pwR[i])road(RT.plR[i],RT.pwR[i],RT.pdR[i]);
-  return L}
+  const wo=RT.o[i];return L.filter(l=>Math.abs(l.lat-wo)>=3.6)}
 function laneOK(i,u){for(const l of lanesAt(i))if(l.dir===u.dir&&Math.abs(l.lat-u.lat)<1.6)return l;return null}
 function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<10;tries++){const s=c+S.dir*mr(-60,260);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
     const L=lanesAt(i);if(!L.length)continue;const l=L[Math.random()*L.length|0];
