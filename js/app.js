@@ -289,10 +289,8 @@ function lanesAt(i){const L=[];if(!RT.ready[i])return L;
   const wo=RT.o[i];return L.filter(l=>Math.abs(l.lat-wo)>=3.6)}
 function laneOK(i,u){for(const l of lanesAt(i))if(l.dir===u.dir&&Math.abs(l.lat-u.lat)<1.6)return l;return null}
 const crAt=x=>RT.cr[Math.min(RT.N-1,Math.max(0,Math.round(x/STEP)))];
-/* cars stop before any crosswalk the walker has not crossed yet, and keep a gap to the car ahead */
-function carTarget(k,u,s){const d=u.dir,ws=pathS();let lim=u.cr,a=0;
-  while(a<30&&crAt(u.s+d*a))a+=1.5; /* already on a zebra: drive off it */
-  for(;a<=34;a+=1.5){const q=u.s+d*a;if(crAt(q)){if((q-ws)*S.dir>-6)lim=Math.min(lim,Math.max(0,a-4)*.9);break}}
+/* cars here all run parallel to the walker, so they pass crosswalks; they only keep a gap to the car ahead */
+function carTarget(k,u,s){const d=u.dir;let lim=u.cr;
   for(const o of CARS){const v=o.userData;if(o===k||!o.visible||v.s==null||v.dir!==d||Math.abs(v.lat-u.lat)>=1.6)continue;const g=(v.s-u.s)*d;if(g>0&&g<40)lim=Math.min(lim,Math.max(0,g-8)*.9)}
   return lim}
 function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<10;tries++){const s=c+S.dir*mr(-60,260);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
