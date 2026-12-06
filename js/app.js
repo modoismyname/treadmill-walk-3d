@@ -247,11 +247,11 @@ function buildChunk(k){const rt=RT,s0=k*CH,s1=Math.min(RT.len,s0+CH);
     const runs=[],cross=[];let cur=null,cc=null;
     /* pass 1: is the walkway over the asphalt of a road it crosses (not one running alongside)? */
     const SM=[];for(let s=s0;s<=s1+.01;s+=STEP){const ss=Math.min(s,RT.len),w=walkPt(ss),i=Math.min(RT.N-1,Math.round(ss/STEP));let ex=99;
-      if(!RT.br[i])for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;if(Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl)>.87)continue;ex=Math.min(ex,segDist(w.x,w.z,g)-g.w/2)}
+      if(!RT.br[i])for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;const e2=segDist(w.x,w.z,g)-g.w/2;if(Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl)>.87){if(e2<-.3)ex=Math.min(ex,e2);continue}ex=Math.min(ex,e2)}
       SM.push({ss,w,i,ex,on:ex<1})}
-    /* anywhere the walkway touches the asphalt of a road it crosses is a crosswalk; close gaps up to 6 m; a "crossing" longer than 60 m is really a road alongside */
+    /* anywhere the walkway touches the asphalt of a road it crosses is a crosswalk; close gaps up to 6 m; a "crossing" longer than 90 m is really a road alongside */
     for(let a=0;a<SM.length;a++)if(!SM[a].on){let b=a;while(b<SM.length&&!SM[b].on)b++;if(a>0&&b<SM.length&&b-a<=2)for(let j=a;j<b;j++)SM[j].on=true;a=b}
-    for(let a=0;a<SM.length;a++)if(SM[a].on){let b=a;while(b<SM.length&&SM[b].on)b++;if(b-a>20)for(let j=a;j<b;j++)SM[j].on=false;a=b}
+    for(let a=0;a<SM.length;a++)if(SM[a].on){let b=a;while(b<SM.length&&SM[b].on)b++;if(b-a>30)for(let j=a;j<b;j++)SM[j].on=false;a=b}
     for(const {ss,w,i,on} of SM){
       RT.cr[i]=on?1:0;
       if(!on){if(!cur){cur=[];runs.push(cur)}cur.push([w.x,w.z]);cc=null}else{if(!cc){cc=[];cross.push(cc)}cc.push(ss);cur=null}}
