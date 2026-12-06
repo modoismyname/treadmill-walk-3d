@@ -56,7 +56,7 @@ button:focus-visible,.file:focus-within{outline:2px solid var(--acc);outline-off
 <div class="panel" id="panel" hidden>
   <div class="prow"><span class="lb">시간</span><div class="seg"><button data-tod="day">낮</button><button data-tod="dusk">노을</button><button data-tod="night">밤</button></div></div>
   <div class="prow"><span class="lb">계절</span><div class="seg"><button data-sea="spring">봄</button><button data-sea="summer">여름</button><button data-sea="autumn">가을</button><button data-sea="winter">겨울</button></div></div>
-  <div class="prow"><span class="lb">레벨 1당 속도</span><div class="ctl"><button data-d="kpl,-0.01" aria-label="레벨 환산 낮추기" style="width:44px;height:44px;font-size:22px">−</button><output id="kpl" style="font-size:20px;min-width:3.2ch">1.19</output><span class="u">km/h</span><button data-d="kpl,0.01" aria-label="레벨 환산 높이기" style="width:44px;height:44px;font-size:22px">+</button></div></div>
+  <div class="prow"><span class="lb">레벨 1당 속도</span><div class="ctl"><button data-d="kpl,-0.01" aria-label="레벨 환산 낮추기" style="width:44px;height:44px;font-size:22px">−</button><output id="kpl" style="font-size:20px;min-width:3.2ch">1.00</output><span class="u">km/h</span><button data-d="kpl,0.01" aria-label="레벨 환산 높이기" style="width:44px;height:44px;font-size:22px">+</button></div></div>
   <div class="prow"><span class="lb">도착하면 되돌아오기</span><button id="back" class="tg" aria-pressed="true">켜짐</button></div>
   <div class="prow"><span class="lb">걸음 흔들림</span><button id="bob" class="tg" aria-pressed="true">켜짐</button></div>
   <div class="prow"><span class="lb">그림자</span><button id="shd" class="tg" aria-pressed="true">켜짐</button></div>
@@ -105,10 +105,19 @@ body.min .stats b{font-size:19px}
     <div><span class="lb" id="tol">도착까지</span><b><span id="rem">0.00</span><small>km</small></b></div>
     <div class="route"><span id="pa">출발</span><div class="bar"><i id="pbar"></i></div><span id="pb">도착</span></div>
   </div>
-<div id="attr">© OpenStreetMap 기여자</div>
+<style>
+#attr{display:none}
+.minibox{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(72px,calc(env(safe-area-inset-top) + 66px));width:clamp(150px,19vw,240px);aspect-ratio:1;border-radius:18px;overflow:hidden;background:rgba(10,18,22,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:0;cursor:pointer;min-height:0}
+.minibox canvas{position:absolute;inset:0;width:100%;height:100%}
+.minibox .ml{position:absolute;left:8px;bottom:6px;font-size:12px;color:#fff;background:rgba(0,0,0,.45);border-radius:8px;padding:2px 7px;pointer-events:none}
+.minibox .mc{position:absolute;right:8px;bottom:6px;font-size:10px;color:rgba(255,255,255,.7);pointer-events:none}
+@media(max-width:900px){.minibox{top:auto;bottom:calc(var(--hudh,90px) + max(24px,calc(env(safe-area-inset-bottom) + 18px)));width:clamp(130px,30vw,190px)}}
+body.picking .minibox{visibility:hidden}
+</style>
+<button class="minibox" id="minibox" aria-label="미니맵, 누르면 주변과 전체 경로를 바꿔 봐요"><canvas id="mini"></canvas><span class="ml" id="minil">주변 400m</span><span class="mc">© OSM</span></button>
 <div class="hud" id="hud">
-  <div class="ctl"><span class="lb">속도</span><button data-d="sp,-0.1" aria-label="속도 낮추기">−</button><output id="sp">4.0</output><span class="u" id="spu" style="line-height:1.15;font-size:13px;white-space:nowrap">레벨</span><button data-d="sp,0.1" aria-label="속도 높이기">+</button></div>
-  <div class="ctl"><span class="lb">경사</span><button data-d="inc,-1" aria-label="경사 낮추기">−</button><output id="inc">14</output><span class="u">%</span><button data-d="inc,1" aria-label="경사 높이기">+</button></div>
+  <div class="ctl"><span class="lb">속도</span><button data-d="sp,-0.1" aria-label="속도 낮추기">−</button><output id="sp">7.0</output><span class="u" id="spu" style="line-height:1.15;font-size:13px;white-space:nowrap">레벨</span><button data-d="sp,0.1" aria-label="속도 높이기">+</button></div>
+  <div class="ctl"><span class="lb">경사</span><button data-d="inc,-1" aria-label="경사 낮추기">−</button><output id="inc">0</output><span class="u">%</span><button data-d="inc,1" aria-label="경사 높이기">+</button></div>
   <div class="ctl gl"><span class="lb">목표</span><button data-d="goal,-5" aria-label="목표 시간 줄이기">−</button><output id="goal">30</output><span class="u">분</span><button data-d="goal,5" aria-label="목표 시간 늘리기">+</button></div>
   <div class="acts"><button id="rst">기록 지우기</button><button id="go" class="go">시작</button></div>
 </div>
@@ -162,8 +171,8 @@ body.picking .chips,body.picking .hud,body.picking .stats,body.picking #attr{vis
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/kit.js?v=4"></script>
-<script src="js/mvt.js?v=4"></script>
-<script src="js/world.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/kit.js?v=5"></script>
+<script src="js/mvt.js?v=5"></script>
+<script src="js/world.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
 </body></html>

@@ -13,11 +13,11 @@ const REGIONS=[
 
 /* ---------- state ---------- */
 const mon=new Date().getMonth();
-const S={goal:30,done:false,sp:4,kpl:1.19,inc:14,scene:'city',tod:'day',sea:mon<2||mon===11?'winter':mon<5?'spring':mon<8?'summer':'autumn',
+const S={goal:30,done:false,sp:7,kpl:1,inc:0,cfg:2,mini:'near',scene:'city',tod:'day',sea:mon<2||mon===11?'winter':mon<5?'spring':mon<8?'summer':'autumn',
   bob:true,shd:true,back:true,run:false,t:0,d:0,el:0,st:0,dir:1,pos:0,region:'sudo'};
-const KEYS=['goal','sp','kpl','inc','tod','sea','bob','shd','back','dir','pos','region','t','d','el','st'];
+const KEYS=['cfg','mini','goal','sp','kpl','inc','tod','sea','bob','shd','back','dir','pos','region','t','d','el','st'];
 const store={get(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
-{const o=store.get('tw3d')||{};for(const k of KEYS)if(k in o)S[k]=o[k]}
+{const o=store.get('tw3d')||{};const old=!(o.cfg>=2);for(const k of KEYS)if(k in o&&!(old&&(k==='sp'||k==='inc'||k==='kpl'||k==='cfg')))S[k]=o[k]}
 const save=()=>{const o={};for(const k of KEYS)o[k]=S[k];store.set('tw3d',o)};
 const G=()=>S.inc/100;
 R.shadowMap.enabled=S.shd;sun.castShadow=S.shd;
@@ -159,7 +159,8 @@ function bboxNear(ring){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of ring){i
 async function buildTile(t,layers){
   const polys=(name,fn)=>{const L=layers[name];if(!L)return[];const P=tp(t,L),out=[];for(const f of L.features){if(f.type!==3)continue;
     for(const g of mvtPolygons(f.parts)){const rings=g.map(r=>r.map(p=>P(p[0],p[1])));out.push({props:f.props,rings})}}return out};
-  for(const p of polys('water'))if(bboxNear(p.rings[0]))flatPoly('water',p.rings[0],p.rings.slice(1),.07,30);
+  t.mm={b:[],w:[],r:[]};
+  for(const p of polys('water'))if(bboxNear(p.rings[0])){flatPoly('water',p.rings[0],p.rings.slice(1),.07,30);t.mm.w.push(mmItem(p.rings[0]))}
   await slice();
   for(const name of ['landuse','landcover','park']){for(const p of polys(name)){const c=p.props.class||'',sub=p.props.subclass||'';if(!bboxNear(p.rings[0]))continue;
       let mk=null,trees=0;
@@ -176,6 +177,7 @@ async function buildTile(t,layers){
       const one=pr.oneway===1||pr.oneway===-1;let w=RW[c];if(one&&w>=9)w=w*.55;if(c==='path'&&pr.subclass==='pedestrian')w=6;
       for(const part of f.parts){let pts=part.map(p=>P(p[0],p[1]));if(pts.length<2)continue;if(pr.oneway===-1)pts.reverse();
         if(!pts.some(p=>inC(RT.c100,100,p[0],p[1])))continue;
+        t.mm.r.push(Object.assign(mmItem(pts),{w}));
         if(c==='path'){ribbon('path',pts,0,w,.11,2);continue}
         const y=c==='motorway'||c==='trunk'?.13:.1;ribbon('road',pts,0,w,y,5);
         if(w>=9){if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=1;k<nl;k++)dashes('paint',pts,-w/2+w/nl*k,3,6,y+.012)}
@@ -195,7 +197,7 @@ async function buildTile(t,layers){
         const seed=(Math.round(cx*7)*73856093)^(Math.round(cz*7)*19349663);RNG=mulberry(seed);
         let h=+pr.render_height||0;const unknown=!h||Math.abs(h-5)<.01;const slim=lmax*lmax/area>3.2;
         if(unknown){if(area<60)h=rr(3,6);else if(slim&&area>350)h=Math.round(rr(12,22))*2.9+2;else if(area>3000)h=Math.round(rr(3,7))*3.6;else h=Math.round(rr(2,5))*3.2}
-        const kind=h>28?(area>2600&&!slim?'o':'a'):(area<130&&h<8?'h':'c');building(kind,h,ring,seed>>>0);
+        const kind=h>28?(area>2600&&!slim?'o':'a'):(area<130&&h<8?'h':'c');building(kind,h,ring,seed>>>0);t.mm.b.push(mmItem(ring));
         if(++k%25===0)await slice()}}}}
 
 /* sidewalk offset: which side of the road the walker uses, kept smooth along the route */
@@ -238,7 +240,7 @@ function stream(){if(!RT)return;const u=pathS(),ahead=S.dir,lo=ahead>0?u-500:u-1
     .sort((a,b)=>Math.abs((ahead>0?a.minS:a.maxS)-u)-Math.abs((ahead>0?b.minS:b.maxS)-u));
   for(const t of want){if(RT.loadingN>=2)break;loadTile(t)}
   const klo=ahead>0?u-900:u-2400,khi=ahead>0?u+2400:u+900;
-  for(const t of RT.tiles.values())if(t.state===2&&(t.maxS<klo||t.minS>khi)){dropGroup(t.group);t.group=null;t.state=0}
+  for(const t of RT.tiles.values())if(t.state===2&&(t.maxS<klo||t.minS>khi)){dropGroup(t.group);t.group=null;t.mm=null;t.state=0}
   const c0=Math.floor(Math.max(0,u-(ahead>0?200:900))/CH),c1=Math.floor(Math.min(RT.len,u+(ahead>0?900:200))/CH);
   for(let k=c0;k<=c1;k++){if(RT.chunks.has(k))continue;const i0=Math.floor(k*CH/STEP),i1=Math.min(RT.N-1,Math.floor((k+1)*CH/STEP));if(RT.ready[i0]&&RT.ready[i1]&&RT.ready[(i0+i1)>>1]){RT.chunks.set(k,'pending');buildChunk(k)}}
   for(const [k,g] of RT.chunks)if(k<c0-2||k>c1+2){if(g!=='pending')dropGroup(g);RT.chunks.delete(k)}
@@ -300,8 +302,44 @@ $('hide').onclick=()=>{document.body.classList.add('min');$('panel').hidden=true
 document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
   if(e.key==='ArrowUp'){bump('sp',.1);e.preventDefault()}else if(e.key==='ArrowDown'){bump('sp',-.1);e.preventDefault()}
   else if(e.key==='ArrowRight')bump('inc',1);else if(e.key==='ArrowLeft')bump('inc',-1);else if(e.key===' '&&e.target.tagName!=='BUTTON'){toggleRun();e.preventDefault()}});
-function size(){const w=innerWidth,h=innerHeight;R.setPixelRatio(dpr);R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?74:62;cam.updateProjectionMatrix()}
+function size(){document.documentElement.style.setProperty('--hudh',$('hud').offsetHeight+'px');const w=innerWidth,h=innerHeight;R.setPixelRatio(dpr);R.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?74:62;cam.updateProjectionMatrix()}
 new ResizeObserver(size).observe(document.body);size();
+
+
+/* ---------- minimap: flat plan, follows the walker ---------- */
+function mmItem(pts){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of pts){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1]}return{p:pts,x0,x1,z0,z1}}
+const MM=$('mini'),MX=MM.getContext('2d');let mmT=1,mmPos=null;
+function drawMini(){const r=MM.getBoundingClientRect(),dp=Math.min(2,devicePixelRatio||1),W=Math.round(r.width*dp),H=Math.round(r.height*dp);if(!W)return;
+  if(MM.width!==W||MM.height!==H){MM.width=W;MM.height=H}
+  const g=MX;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);if(!RT)return;
+  let cx,cz,k;const me=mmPos||{x:0,z:0};
+  if(S.mini==='all'){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<RT.N;i+=5){const p=RT.F[i];x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z)}
+    cx=(x0+x1)/2;cz=(z0+z1)/2;k=Math.min(W,H)*.82/Math.max(80,x1-x0,z1-z0)}
+  else{cx=me.x;cz=me.z;k=Math.min(W,H)/2/200}
+  const X=x=>(x-cx)*k+W/2,Y=z=>(z-cz)*k+H/2,vx0=cx-W/2/k,vx1=cx+W/2/k,vz0=cz-H/2/k,vz1=cz+H/2/k;
+  const vis=it=>it.x1>=vx0&&it.x0<=vx1&&it.z1>=vz0&&it.z0<=vz1;
+  const poly=pts=>{g.beginPath();pts.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));g.closePath()};
+  const line=pts=>{g.beginPath();pts.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])))};
+  const tiles=[...RT.tiles.values()].filter(t=>t.mm);
+  g.fillStyle='rgba(70,130,170,.75)';for(const t of tiles)for(const it of t.mm.w)if(vis(it)){poly(it.p);g.fill()}
+  g.lineCap='round';g.lineJoin='round';
+  for(const t of tiles)for(const it of t.mm.r)if(vis(it)){g.strokeStyle=it.w>=9?'rgba(235,235,225,.55)':it.w<3?'rgba(235,235,225,.22)':'rgba(235,235,225,.36)';g.lineWidth=Math.max(1*dp,it.w*k);line(it.p);g.stroke()}
+  g.fillStyle='rgba(170,181,183,.55)';for(const t of tiles)for(const it of t.mm.b)if(vis(it)){poly(it.p);g.fill()}
+  // route: whole line, walked part brighter
+  const pts=[];for(let i=0;i<RT.N;i+=2)pts.push([RT.F[i].x,RT.F[i].z]);pts.push([RT.F[RT.N-1].x,RT.F[RT.N-1].z]);
+  g.lineWidth=Math.max(3*dp,4*k);g.strokeStyle='rgba(255,207,58,.9)';line(pts);g.stroke();
+  const u=pathS(),done=[];for(let i=0;i<RT.N;i+=2){const s=RT.F[i].s;if(S.dir>0?s<=u:s>=u)done.push([RT.F[i].x,RT.F[i].z])}
+  if(done.length>1){g.strokeStyle='rgba(255,255,255,.95)';line(done);g.stroke()}
+  for(const [i,lab] of [[0,RT.saved.a.n],[RT.N-1,RT.saved.b.n]]){const p=RT.F[i];g.fillStyle='#fff';g.strokeStyle='#0b1214';g.lineWidth=2*dp;g.beginPath();g.arc(X(p.x),Y(p.z),5*dp,0,7);g.fill();g.stroke();
+    g.font=`600 ${12*dp}px "IBM Plex Sans KR",system-ui`;g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.7)';g.lineWidth=3*dp;g.textAlign='center';g.strokeText(lab,X(p.x),Y(p.z)-9*dp);g.fillText(lab,X(p.x),Y(p.z)-9*dp)}
+  // me: dot + heading wedge
+  const mx=X(me.x),mz=Y(me.z),hx=-Math.sin(yaw||0),hz=-Math.cos(yaw||0),a=Math.atan2(hz,hx);
+  g.fillStyle='rgba(255,207,58,.35)';g.beginPath();g.moveTo(mx,mz);g.arc(mx,mz,26*dp,a-.5,a+.5);g.closePath();g.fill();
+  g.fillStyle='#ffcf3a';g.strokeStyle='#0b1214';g.lineWidth=2.5*dp;g.beginPath();g.arc(mx,mz,7*dp,0,7);g.fill();g.stroke();
+  // north arrow
+  g.fillStyle='rgba(255,255,255,.85)';g.font=`700 ${11*dp}px system-ui`;g.textAlign='center';g.fillText('N',W-14*dp,18*dp);g.beginPath();g.moveTo(W-14*dp,22*dp);g.lineTo(W-18*dp,30*dp);g.lineTo(W-10*dp,30*dp);g.closePath();g.fill()}
+function miniLabel(){$('minil').textContent=S.mini==='all'?'전체 경로':'주변 400m'}
+$('minibox').onclick=e=>{e.stopPropagation();S.mini=S.mini==='all'?'near':'all';save();miniLabel();drawMini()};
 
 /* ---------- loop ---------- */
 let last=performance.now(),acc=0,sAcc=0,fAcc=0,fN=0,vs=0,ph=0;
@@ -319,11 +357,13 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
   if(S.t<S.goal*60)S.done=false;else if(!S.done&&S.run){S.done=true;flash('목표 달성!',S.goal+'분 완주 · '+(S.d/1000).toFixed(2)+'km')}
   acc+=dt;if(acc>.25){acc=0;stats()}sAcc+=dt;if(sAcc>5){sAcc=0;if(S.run)save()}
   stT+=dt;if(stT>.4){stT=0;stream()}
+  mmT+=dt;if(mmT>.15){mmT=0;drawMini()}
   fAcc+=dt;fN++;if(fAcc>3){const fps=fN/fAcc;fAcc=0;fN=0;if(fps<40&&dpr>1){dpr=Math.max(1,dpr-.25);size()}}
   const s=pathS(),a=atF(RT.F,s),want_o=oAt(s);if(camO===null)camO=want_o;camO+=Math.max(-1.2*dt,Math.min(1.2*dt,want_o-camO));
   const ah=atF(RT.F,s+S.dir*14),oa=oAt(s+S.dir*14),tx=ah.x+ah.nx*oa,tz=ah.z+ah.nz*oa,hx=a.x+a.nx*camO,hz=a.z+a.nz*camO;
   const wantY=Math.atan2(-(tx-hx),-(tz-hz));if(yaw===null)yaw=wantY;yaw+=wrapA(wantY-yaw)*Math.min(1,dt*1.8);
   ph+=PI*dd/(.42+.06*kmh);const by=S.bob?.04*(Math.abs(Math.sin(ph))-.5):0,bx=S.bob?.03*Math.sin(ph):0;
+  mmPos={x:hx,z:hz};
   cam.position.set(hx+Math.cos(yaw)*bx,1.65+by,hz-Math.sin(yaw)*bx);cam.rotation.set(Math.atan(g)*.45-.03,yaw,0);
   const cp=cam.position;
   if(ground)ground.position.set(Math.round(cp.x/100)*100,0,Math.round(cp.z/100)*100);
@@ -348,4 +388,4 @@ buildFar();applyLook();show();marks();stats();
 people.forEach(p=>{p.visible=false;p.userData.s=null});cars.forEach(k=>k.visible=false);
 {const m=location.hash.match(/at=(\d+)/);if(m)S.pos=+m[1]}
 {const saved=store.get('tw3d-route');if(saved&&saved.coords&&saved.coords.length>1){setupRoute(saved);P.a=saved.a;P.b=saved.b;people.forEach(p=>p.visible=true)}else{openPicker()}}
-showEnds();$('boot').remove();requestAnimationFrame(tick);
+showEnds();miniLabel();$('boot').remove();requestAnimationFrame(tick);
