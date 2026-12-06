@@ -70,8 +70,8 @@ function renderRegions(){$('regs').innerHTML=REGIONS.map(r=>`<button data-reg="$
   $('regs').querySelectorAll('button').forEach(b=>b.onclick=()=>selectRegion(b.dataset.reg))}
 async function selectRegion(id){S.region=id;save();renderRegions();P.lines=null;P.line=null;
   $('lines').innerHTML='';$('stlist').innerHTML='<p class="note">노선 정보를 받는 중… 처음 한 번은 10~30초 걸려요.</p>';
-  try{P.lines=await loadRegion(id);if(S.region!==id)return;P.line=P.lines[0]||null;renderLines()}
-  catch(e){$('stlist').innerHTML='<p class="note">노선 정보를 받지 못했어요. 인터넷 연결을 확인하고 지역을 다시 눌러 주세요. ('+esc(e.message)+')</p>'}}
+  try{const ls=await loadRegion(id);if(S.region!==id)return;P.lines=ls;P.line=ls[0]||null;renderLines()}
+  catch(e){if(S.region!==id)return;$('stlist').innerHTML='<p class="note">노선 정보를 받지 못했어요. 인터넷 연결을 확인하고 지역을 다시 눌러 주세요. ('+esc(e.message)+')</p>'}}
 function renderLines(){if(!P.lines)return;
   $('lines').innerHTML=P.lines.map((l,i)=>`<button data-li="${i}" aria-pressed="${l===P.line}" style="--lc:${esc(l.colour||'#8a96a0')}"><i></i>${esc(l.name)}</button>`).join('');
   $('lines').querySelectorAll('button').forEach(b=>b.onclick=()=>{P.line=P.lines[+b.dataset.li];$('q').value='';renderLines()});
