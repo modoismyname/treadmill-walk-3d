@@ -238,7 +238,7 @@ function computeOffsets(){if(!RT)return;const F=RT.F,N=RT.N;let changed=false;
       const off=best.w/2+2.2,cl=[];
       for(const sd of [1,-1]){const qx=p.x+p.nx*off*sd,qz=p.z+p.nz*off*sd;let m=30;
         for(const s of segsNear(qx,qz,2)){if(segDist(p.x,p.z,s)<best.w/2+.6)continue;m=Math.min(m,segDist(qx,qz,s)-s.w/2)}cl.push(m)}
-      RT.side[i]=cl[0]>=cl[1]-.5?1:-1}else{RT.w[i]=0;RT.side[i]=0;
+      RT.side[i]=RT.one[i]?RT.one[i]:(cl[0]>=cl[1]-.5?1:-1)} /* one-way carriageway: the sidewalk is on its traffic's right (Korea drives on the right), never the median side */else{RT.w[i]=0;RT.side[i]=0;
       /* the route follows its own footway: still note the road running beside it, so cars drive there */
       let fb=null,fl=0,fdir=0,fd=1e9;for(const s of segsNear(p.x,p.z,1)){if(!(s.w>=5)||s.up||s.c==='motorway')continue;const sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dt=((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl;if(Math.abs(dt)<.85)continue;
         const dx=s.bx-s.ax,dz=s.bz-s.az,l2=dx*dx+dz*dz||1,tt=((p.x-s.ax)*dx+(p.z-s.az)*dz)/l2;if(tt<0||tt>1)continue;const lat=(s.ax+dx*tt-p.x)*p.nx+(s.az+dz*tt-p.z)*p.nz,a=Math.abs(lat);
