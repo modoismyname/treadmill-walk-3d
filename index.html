@@ -172,9 +172,9 @@ body.picking .chips,body.picking .hud,body.picking .stats,body.picking #attr{vis
 </div>
 <script type="module">
 /* three.js r187 is ES-module only: load it, expose it as THREE, then run the app scripts in order */
-import * as T from './js/three.module.min.js?v=21';
+import * as T from './js/three.module.min.js?v=22';
 T.ColorManagement.enabled=false; /* keep the r128 colour behaviour: hex colours used as-is */
 window.THREE=T;
-for(const f of ['kit','mvt','world','app'])await new Promise((ok,no)=>{const s=document.createElement('script');s.src='js/'+f+'.js?v=21';s.onload=ok;s.onerror=no;document.body.appendChild(s)});
+for(const f of ['kit','mvt','world','app'])await new Promise((ok,no)=>{const s=document.createElement('script');s.src='js/'+f+'.js?v=22';s.onload=ok;s.onerror=no;document.body.appendChild(s)});
 </script>
 </body></html>

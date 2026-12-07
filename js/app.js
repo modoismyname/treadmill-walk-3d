@@ -290,7 +290,8 @@ function loadStatus(on,d,n){const el=$('load');el.hidden=!on;if(on)el.textConten
 /* ---------- cars & people on this street ---------- */
 const CARS=cars.slice();for(let n=0;n<11;n++){const c=cars[n%cars.length].clone();scene.add(c);CARS.push(c)}
 function lanesAt(i){const L=[];if(!RT.ready[i])return L;
-  const road=(c,w,one)=>{if(!(w>=5))return;if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=0;k<nl;k++)L.push({lat:c-w/2+w/nl*(k+.5),dir:one})}
+  /* a road drawn without lane lines (under 9 m) carries one file of cars down its middle */
+  const road=(c,w,one)=>{if(!(w>=5))return;if(w<9){L.push({lat:c,dir:one||1});return}if(one){const nl=Math.max(1,Math.round(w/3.4));for(let k=0;k<nl;k++)L.push({lat:c-w/2+w/nl*(k+.5),dir:one})}
     else{const nl=Math.max(1,Math.round(w/2/3.4));for(let k=0;k<nl;k++){const o=w/2/nl*(k+.5);L.push({lat:c+o,dir:1},{lat:c-o,dir:-1})}}};
   if(RT.w[i])road(RT.rc[i],RT.w[i],RT.one[i]);else if(RT.fw[i])road(RT.frc[i],RT.fw[i],RT.fone[i]);
   const sd=Math.sign(RT.o[i])||1;if(sd>0){if(RT.pwL[i])road(RT.plL[i],RT.pwL[i],RT.pdL[i])}else if(RT.pwR[i])road(RT.plR[i],RT.pwR[i],RT.pdR[i]);
