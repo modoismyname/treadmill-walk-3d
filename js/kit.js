@@ -13,7 +13,7 @@ const lin=c=>new THREE.Color(c).convertSRGBToLinear();
 /* ---------- renderer ---------- */
 const R=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 const DPR=Math.min(window.devicePixelRatio||1,1.75);let dpr=DPR;R.setPixelRatio(dpr);
-R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;
+R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;
 R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
 const ANI=Math.min(8,R.capabilities.getMaxAnisotropy());
 document.getElementById('stage').appendChild(R.domElement);
@@ -27,7 +27,7 @@ scene.add(sun,sun.target);
 
 /* ---------- canvas textures ---------- */
 function cvs(w,h,fn,o){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);
-  t.encoding=THREE.sRGBEncoding;if(!o||!o.clamp){t.wrapS=t.wrapT=THREE.RepeatWrapping}t.anisotropy=ANI;return t}
+  t.colorSpace=THREE.SRGBColorSpace;if(!o||!o.clamp){t.wrapS=t.wrapT=THREE.RepeatWrapping}t.anisotropy=ANI;return t}
 const noise=(g,w,h,n,cols,sz)=>{for(let i=0;i<n;i++){g.fillStyle=cols[Math.random()*cols.length|0];const s=sz*(.5+Math.random());g.fillRect(Math.random()*w,Math.random()*h,s,s)}};
 const TX={
   paver:cvs(256,256,(g)=>{g.fillStyle='#a69f93';g.fillRect(0,0,256,256);for(let i=0;i<8;i++)for(let j=0;j<8;j++){const v=200+Math.random()*22|0;g.fillStyle=`rgb(${v},${v-6},${v-15})`;g.fillRect(i*32+1,j*32+1,30,30)}noise(g,256,256,900,['rgba(0,0,0,.06)','rgba(255,255,255,.08)'],2)}),
@@ -100,7 +100,7 @@ function NI(g){if(!g.index)return g;let n=niC.get(g);if(!n){n=g.toNonIndexed();n
 const skyU={top:{value:new THREE.Color()},hor:{value:new THREE.Color()},sunC:{value:new THREE.Color()},sunD:{value:new THREE.Vector3(0,1,0)},sunS:{value:1},disc:{value:1}};
 const sky=new THREE.Mesh(new THREE.SphereGeometry(900,32,16),new THREE.ShaderMaterial({uniforms:skyU,side:THREE.BackSide,depthWrite:false,fog:false,
   vertexShader:'varying vec3 vp;void main(){vp=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:'uniform vec3 top;uniform vec3 hor;uniform vec3 sunC;uniform vec3 sunD;uniform float sunS;uniform float disc;varying vec3 vp;\nvoid main(){vec3 d=normalize(vp);float h=d.y;vec3 c=mix(hor,top,pow(clamp(h,0.,1.),.48));c=mix(c,hor*.8,clamp(-h*4.,0.,1.));float s=max(dot(d,normalize(sunD)),0.);c+=sunC*(pow(s,6.)*.22*sunS+pow(s,48.)*.45*sunS)+sunC*smoothstep(.99955,.9998,s)*disc*3.;gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}'}));
+  fragmentShader:'uniform vec3 top;uniform vec3 hor;uniform vec3 sunC;uniform vec3 sunD;uniform float sunS;uniform float disc;varying vec3 vp;\nvoid main(){vec3 d=normalize(vp);float h=d.y;vec3 c=mix(hor,top,pow(clamp(h,0.,1.),.48));c=mix(c,hor*.8,clamp(-h*4.,0.,1.));float s=max(dot(d,normalize(sunD)),0.);c+=sunC*(pow(s,6.)*.22*sunS+pow(s,48.)*.45*sunS)+sunC*smoothstep(.99955,.9998,s)*disc*3.;gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'}));
 sky.renderOrder=-2;scene.add(sky);
 const pmrem=new THREE.PMREMGenerator(R),envScene=new THREE.Scene();envScene.add(new THREE.Mesh(sky.geometry,sky.material));let envRT=null;
 function updEnv(){try{const o=envRT;envRT=pmrem.fromScene(envScene,0,.1,1000);scene.environment=envRT.texture;if(o)o.dispose()}catch(e){}}
@@ -184,7 +184,7 @@ const tmpC=new THREE.Color();
 let applyLook=function(){const t=TOD[S.tod],e=SEA[S.sea],ff=S.scene==='country'?1.25:1;
   skyU.top.value.copy(lin(t.top));skyU.hor.value.copy(lin(t.hor));skyU.sunC.value.copy(lin(t.sc));skyU.sunD.value.set(...t.sd).normalize();skyU.sunS.value=t.ss;skyU.disc.value=t.disc;
   scene.fog.color.copy(lin(t.fog));scene.fog.near=t.fn*ff;scene.fog.far=t.ff*ff;R.setClearColor(t.fog);R.toneMappingExposure=t.ex;
-  hemi.color.copy(lin(t.hs));hemi.groundColor.copy(lin(t.hg));hemi.intensity=t.hi*.6;sun.color.copy(lin(t.sc));sun.intensity=t.si;
+  hemi.color.copy(lin(t.hs));hemi.groundColor.copy(lin(t.hg));hemi.intensity=t.hi*.6*Math.PI;sun.color.copy(lin(t.sc));sun.intensity=t.si*Math.PI;
   for(const k in MT){if(/^[cao]\d$/.test(k))MT[k].emissiveIntensity=t.em*(k[0]==='o'?.8:1);if(/^s\d$/.test(k))MT[k].emissiveIntensity=t.em*.55}
   MT.sign.emissiveIntensity=t.em*.95;MT.lampHead.emissiveIntensity=t.lamp*1.5;MT.pool.opacity=t.lamp*.38;glowM.opacity=t.lamp*.9;
   headM.emissiveIntensity=t.lamp?1.4:0;tailM.emissiveIntensity=.3+t.lamp;
