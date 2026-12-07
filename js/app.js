@@ -119,6 +119,8 @@ function setupRoute(saved){teardown();
   const F=frameOf(dense),N=F.length,len=F[N-1].s;
   RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),rc:new Float32Array(N),cr:new Uint8Array(N),br:new Uint8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
     tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),xings:new Map(),nameIdx:new Map(),signs:new Map(),fw:new Float32Array(N),frc:new Float32Array(N),fone:new Int8Array(N),loadingN:0,builtN:0};
+  /* route points by 10 m cell, so bridge railings can leave a gap where the walk passes under/over a bridge */
+  RT.rIdx=new Map();for(let i=0;i<N;i++){const k=Math.floor(F[i].x/10)+','+Math.floor(F[i].z/10);let arr=RT.rIdx.get(k);if(!arr)RT.rIdx.set(k,arr=[]);arr.push(i)}
   // corridor cells & tile plan
   for(let i=0;i<N;i+=4){const p=F[i];
     for(let a=-7;a<=7;a++)for(let b=-7;b<=7;b++){if(a*a+b*b>49)continue;RT.c50.add((Math.floor(p.x/50)+a)+','+(Math.floor(p.z/50)+b))}
@@ -192,6 +194,7 @@ async function buildTile(t,layers){
       if(sw)for(const sd of one?[1]:[1,-1])for(const run of sideRuns(L,sd,sw)){const o=sd*(w/2+sw/2);
         ribbon('walk',run,o,sw,SWH,1.4);ribbon('curb',run,sd*(w/2+.12),.24,SWH+.01,1);wall('curb',run,sd*w/2,y,SWH+.01,-sd);wall('curb',run,sd*(w/2+sw),0,SWH,sd)}
       if(L.bridge&&big){const F=frameOf(pts),o=w/2+4.05,tot=F[F.length-1].s;for(let s=0;s<tot;s+=2.4){const a=atF(F,s),b=atF(F,Math.min(s+2.4,tot));
+        if(railCut(a.x+a.nx*o,a.z+a.nz*o,a.dx,a.dz)||railCut(b.x+b.nx*o,b.z+b.nz*o,a.dx,a.dz))continue;
         add(U.box,'metal',a.x+a.nx*o,.7+SWH,a.z+a.nz*o,{s:[.08,1.1,.08]});boxAlong('metal',a.x+a.nx*o,a.z+a.nz*o,b.x+b.nx*o,b.z+b.nz*o,1.25+SWH,.08,.08)}}
       if(++n%20===0)await slice()}}
   /* road names (for the direction signs before intersections) */
@@ -210,6 +213,10 @@ async function buildTile(t,layers){
         const kind=h>28?(area>2600&&!slim?'o':'a'):(area<130&&h<8?'h':'c');building(kind,h,ring,seed>>>0);t.mm.b.push(mmItem(ring));
         if(++k%25===0)await slice()}}}}
 
+/* a bridge that crosses the walking route (the world is flat, so its railing would fence the walk off): leave the railing out near the route */
+function railCut(x,z,dx,dz){const cx=Math.floor(x/10),cz=Math.floor(z/10);let best=null,bd=12;
+  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const arr=RT.rIdx.get((cx+a)+','+(cz+b));if(arr)for(const i of arr){const p=RT.F[i],d=Math.hypot(p.x-x,p.z-z);if(d<bd){bd=d;best=i}}}
+  if(best==null)return false;const p=RT.F[best];return Math.abs(p.nz*dx-p.nx*dz)<.85} /* route tangent is (nz,-nx); not parallel = crossing */
 const SWH=.25;   // sidewalk top, 15 cm above the road
 function sideRuns(L,sd,sw){const F=frameOf(L.pts),tot=F[F.length-1].s,runs=[];let cur=null;
   for(let s=0;s<=tot+.01;s+=2){const a=atF(F,Math.min(s,tot)),o=sd*(L.w/2+sw/2),x=a.x+a.nx*o,z=a.z+a.nz*o;let blocked=false;
