@@ -118,7 +118,7 @@ function setupRoute(saved){teardown();
   for(let k=0;k<2;k++)for(let i=1;i<dense.length-1;i++){dense[i]=[(dense[i-1][0]+2*dense[i][0]+dense[i+1][0])/4,(dense[i-1][1]+2*dense[i][1]+dense[i+1][1])/4]}
   const F=frameOf(dense),N=F.length,len=F[N-1].s;
   RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),rc:new Float32Array(N),cr:new Uint8Array(N),br:new Uint8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
-    tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),loadingN:0,builtN:0};
+    tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),xings:new Map(),loadingN:0,builtN:0};
   // corridor cells & tile plan
   for(let i=0;i<N;i+=4){const p=F[i];
     for(let a=-7;a<=7;a++)for(let b=-7;b<=7;b++){if(a*a+b*b>49)continue;RT.c50.add((Math.floor(p.x/50)+a)+','+(Math.floor(p.z/50)+b))}
@@ -130,7 +130,7 @@ function setupRoute(saved){teardown();
   if(!ground){ground=new THREE.Mesh(new THREE.PlaneGeometry(5000,5000),MT.ground);ground.rotation.x=-PI/2;ground.receiveShadow=true;scene.add(ground)}
   if(S.pos>len)S.pos=0;yaw=null;camO=null;
   const [A,B]=ends();$('rlabel').textContent=A+' → '+B;stats();marks();
-  people.forEach(p=>{p.visible=true;placeP(p,true)});CARS.forEach(k=>k.visible=false);
+  people.forEach(p=>{p.visible=true;placeP(p,true)});CARS.forEach(k=>k.visible=false);XCARS.forEach(k=>{k.visible=false;k.userData.x=null});
   READY=false;$('go').disabled=true;loadStatus(true);
   window.TW={S,RT}}
 function teardown(){if(!RT)return;for(const t of RT.tiles.values())dropGroup(t.group);for(const c of RT.chunks.values())dropGroup(c);RT=null}
@@ -252,6 +252,9 @@ function buildChunk(k){const rt=RT,s0=k*CH,s1=Math.min(RT.len,s0+CH);
     /* anywhere the walkway touches the asphalt of a road it crosses is a crosswalk; close gaps up to 6 m; a "crossing" longer than 90 m is really a road alongside */
     for(let a=0;a<SM.length;a++)if(!SM[a].on){let b=a;while(b<SM.length&&!SM[b].on)b++;if(a>0&&b<SM.length&&b-a<=2)for(let j=a;j<b;j++)SM[j].on=true;a=b}
     for(let a=0;a<SM.length;a++)if(SM[a].on){let b=a;while(b<SM.length&&SM[b].on)b++;if(b-a>30)for(let j=a;j<b;j++)SM[j].on=false;a=b}
+    /* remember each crossing (where the walker crosses a side road) so side-road cars can wait at it */
+    for(const [key,x] of RT.xings)if(x.s>=s0-1&&x.s<=s1+1)RT.xings.delete(key);
+    for(let a=0;a<SM.length;a++)if(SM[a].on){let b=a;while(b<SM.length&&SM[b].on)b++;const m=SM[(a+b-1)>>1],x=crossingAt(m.w,m.ss);if(x)RT.xings.set(Math.round(m.ss/3),x);a=b}
     for(const {ss,w,i,on} of SM){
       RT.cr[i]=on?1:0;
       if(!on){if(!cur){cur=[];runs.push(cur)}cur.push([w.x,w.z]);cc=null}else{if(!cc){cc=[];cross.push(cc)}cc.push(ss);cur=null}}
@@ -293,6 +296,33 @@ const crAt=x=>RT.cr[Math.min(RT.N-1,Math.max(0,Math.round(x/STEP)))];
 function carTarget(k,u,s){const d=u.dir;let lim=u.cr;
   for(const o of CARS){const v=o.userData;if(o===k||!o.visible||v.s==null||v.dir!==d||Math.abs(v.lat-u.lat)>=1.6)continue;const g=(v.s-u.s)*d;if(g>0&&g<40)lim=Math.min(lim,Math.max(0,g-8)*.9)}
   return lim}
+/* ---------- side-road cars: drive along the road the walker crosses, stop before the zebra until the walker is past ---------- */
+function onAnyRoad(x,z){for(const g of segsNear(x,z,1))if(!g.bridge&&segDist(x,z,g)<g.w/2+.5)return true;return false}
+function crossingAt(w,ss){let best=null,be=1e9;
+  for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway'||g.w<4)continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1,dot=Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl);if(dot>.87)continue;
+    const e=segDist(w.x,w.z,g)-g.w/2;if(e<1&&e<be){be=e;best={g,gl,dot}}}
+  if(!best)return null;const {g,gl,dot}=best,fx=(g.bx-g.ax)/gl,fz=(g.bz-g.az)/gl,tt=(w.x-g.ax)*fx+(w.z-g.az)*fz,cx=g.ax+fx*tt,cz=g.az+fz*tt;
+  let tmin=0,tmax=0;while(tmax<60&&onAnyRoad(cx+fx*(tmax+3),cz+fz*(tmax+3)))tmax+=3;while(tmin>-60&&onAnyRoad(cx+fx*(tmin-3),cz+fz*(tmin-3)))tmin-=3;
+  /* cars come from the side away from the main road (the walker's outer side), never out of the main road itself */
+  const sn=Math.sqrt(1-dot*dot),sd=Math.sign(w.o)||1,dIn=-Math.sign((fx*w.a.nx+fz*w.a.nz)*sd)||1;
+  return {s:ss,cx,cz,fx,fz,w:g.w,one:g.one,tmin,tmax,dIn,stop:Math.min(14,2.6+3.4/Math.max(.3,sn))}}
+const XCARS=[];for(let n=0;n<8;n++){const c=cars[n%cars.length].clone();c.visible=false;scene.add(c);XCARS.push(c)}
+function placeX(k){const u=k.userData,ws=pathS(),list=[...RT.xings.values()].filter(x=>{const a=(x.s-ws)*S.dir;return a>-15&&a<170});k.visible=false;u.x=null;if(!list.length)return;
+  const x=list[Math.random()*list.length|0],d=x.dIn;
+  if(x.one&&(x.one<0?-1:1)!==d)return; /* one-way road flowing the other way */
+  if((d>0?-x.tmin:x.tmax)<20)return; /* need some road to come from */
+  const lane=x.one?(Math.random()<.5?-1:1)*x.w*.2:x.w*.25,t0=d>0?x.tmin:x.tmax;
+  if(XCARS.some(o=>o!==k&&o.userData.x===x&&o.userData.d===d&&Math.abs(o.userData.lane-lane)<1&&Math.abs(o.userData.t-t0)<9))return;
+  Object.assign(u,{x,d,lane,t:t0,v:0,cr:mr(7,11)});k.visible=true}
+function tickX(dt){const ws=pathS();
+  for(const k of XCARS){const u=k.userData;if(!u.x){if(Math.random()<dt*.7)placeX(k);continue}
+    const x=u.x,pos=u.d*u.t;let lim=u.cr;
+    if(!RT.xings.has(Math.round(x.s/3))||Math.abs(x.s-ws)>260){k.visible=false;u.x=null;continue}
+    if((x.s-ws)*S.dir>-6&&pos<-x.stop+.5)lim=Math.min(lim,Math.max(0,(-x.stop-pos))*1.1); /* wait at the stop line */
+    for(const o of XCARS){const v=o.userData;if(o===k||v.x!==x||v.d!==u.d||Math.abs(v.lane-u.lane)>1)continue;const g=u.d*(v.t-u.t);if(g>0&&g<30)lim=Math.min(lim,Math.max(0,g-7.5)*.9)}
+    u.v=Math.max(0,u.v+Math.max(-9*dt,Math.min(3*dt,lim-u.v)));u.t+=u.d*u.v*dt;
+    if(pos>10){k.visible=false;u.x=null;continue} /* past the zebra (behind the walker): leave */
+    const fx=x.fx*u.d,fz=x.fz*u.d;k.position.set(x.cx+x.fx*u.t-fz*u.lane,.1,x.cz+x.fz*u.t+fx*u.lane);k.rotation.set(0,Math.atan2(-fx,-fz),0)}}
 function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<10;tries++){const s=c+S.dir*mr(-60,260);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
     if(crAt(s-8)||crAt(s)||crAt(s+8))continue;
     const L=lanesAt(i);if(!L.length)continue;const l=L[Math.random()*L.length|0];
@@ -425,6 +455,7 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
     u.s+=u.v*dt;const i=Math.floor(u.s/STEP);if(u.s<2||u.s>RT.len-2||Math.abs(u.s-s)>320){placeCar(k);continue}
     const l=laneOK(i,u);if(!l){k.visible=false;u.s=null;continue}u.lat+=(l.lat-u.lat)*Math.min(1,dt*2);
     const p=atF(RT.F,u.s);k.position.set(p.x+p.nx*u.lat,.1,p.z+p.nz*u.lat);k.rotation.set(0,u.dir>0?Math.atan2(-p.dx,-p.dz):Math.atan2(p.dx,p.dz),0)}
+  tickX(dt);
   for(const p of people){const u=p.userData;if(u.s==null){placeP(p,true)}u.s+=u.v*dt;if(u.s<1||u.s>RT.len-1||Math.abs(u.s-s)>260)placeP(p);
     const w=walkPt(u.s);u.ph+=Math.abs(u.v)*dt*4.4;const r=u.rig,sn=Math.sin(u.ph),cs=Math.cos(u.ph);
     r.hL.rotation.x=-sn*.42;r.hR.rotation.x=sn*.42;r.kL.rotation.x=.06+Math.pow(Math.max(0,cs),1.5)*.85;r.kR.rotation.x=.06+Math.pow(Math.max(0,-cs),1.5)*.85;
