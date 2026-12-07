@@ -60,6 +60,7 @@ button:focus-visible,.file:focus-within{outline:2px solid var(--acc);outline-off
   <div class="prow"><span class="lb">도착하면 되돌아오기</span><button id="back" class="tg" aria-pressed="true">켜짐</button></div>
   <div class="prow"><span class="lb">걸음 흔들림</span><button id="bob" class="tg" aria-pressed="true">켜짐</button></div>
   <div class="prow"><span class="lb">그림자</span><button id="shd" class="tg" aria-pressed="true">켜짐</button></div>
+  <div class="prow"><span class="lb">차 없는 날</span><button id="nocar" class="tg" aria-pressed="false">꺼짐</button></div>
   <p class="note">길과 건물은 오픈스트리트맵 데이터로 걸으면서 그려요. 상호는 넣지 않았고, 층수 정보가 없는 건물의 높이는 어림값이에요.</p>
   <p class="note"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · 길찾기 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS 경로 서버</a>(OSRM) · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">지도 오류 신고</a></p>
 </div>
@@ -115,6 +116,7 @@ body.min .stats b{font-size:19px}
 .minibox .mc{position:absolute;right:8px;bottom:28px;font-size:10px;text-shadow:0 0 3px rgba(0,0,0,.8);color:rgba(255,255,255,.7);pointer-events:none}
 @media(max-width:900px){.minibox{top:auto;bottom:calc(var(--hudh,90px) + max(24px,calc(env(safe-area-inset-bottom) + 18px)));width:clamp(130px,30vw,190px)}}
 body.picking .minibox{visibility:hidden}
+body:has(#panel:not([hidden])) .minibox{visibility:hidden} /* the scenery panel opens where the minimap sits */
 </style>
 <button class="minibox" id="minibox" aria-label="미니맵, 누르면 주변과 전체 경로를 바꿔 봐요"><canvas id="mini"></canvas><span class="ml" id="minil">주변 400m</span><span class="mc">© OSM · OpenFreeMap</span></button>
 <div class="hud" id="hud">
@@ -175,9 +177,9 @@ body.picking .chips,body.picking .hud,body.picking .stats,body.picking #attr{vis
 </div>
 <script type="module">
 /* three.js r187 is ES-module only: load it, expose it as THREE, then run the app scripts in order */
-import * as T from './js/three.module.min.js?v=26';
+import * as T from './js/three.module.min.js?v=27';
 T.ColorManagement.enabled=false; /* keep the r128 colour behaviour: hex colours used as-is */
 window.THREE=T;
-for(const f of ['kit','mvt','world','app'])await new Promise((ok,no)=>{const s=document.createElement('script');s.src='js/'+f+'.js?v=26';s.onload=ok;s.onerror=no;document.body.appendChild(s)});
+for(const f of ['kit','mvt','world','app'])await new Promise((ok,no)=>{const s=document.createElement('script');s.src='js/'+f+'.js?v=27';s.onload=ok;s.onerror=no;document.body.appendChild(s)});
 </script>
 </body></html>

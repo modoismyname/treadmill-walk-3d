@@ -15,7 +15,7 @@ const REGIONS=[
 const mon=new Date().getMonth();
 const S={goal:30,done:false,sp:7,kpl:1,inc:0,cfg:2,mini:'near',scene:'city',tod:'day',sea:mon<2||mon===11?'winter':mon<5?'spring':mon<8?'summer':'autumn',
   bob:true,shd:true,back:true,run:false,t:0,d:0,el:0,st:0,dir:1,pos:0,region:'sudo'};
-const KEYS=['cfg','mini','goal','sp','kpl','inc','tod','sea','bob','shd','back','dir','pos','region','t','d','el','st'];
+const KEYS=['nocar','cfg','mini','goal','sp','kpl','inc','tod','sea','bob','shd','back','dir','pos','region','t','d','el','st'];
 const store={get(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
 {const o=store.get('tw3d')||{};const old=!(o.cfg>=2);for(const k of KEYS)if(k in o&&!(old&&(k==='sp'||k==='inc'||k==='kpl'||k==='cfg')))S[k]=o[k]}
 const save=()=>{const o={};for(const k of KEYS)o[k]=S[k];store.set('tw3d',o)};
@@ -333,7 +333,7 @@ function placeX(k){const u=k.userData,ws=pathS(),list=[...RT.xings.values()].fil
   if(XCARS.some(o=>o!==k&&o.userData.x===x&&o.userData.d===d&&Math.abs(o.userData.lane-lane)<1&&Math.abs(o.userData.t-t0)<9))return;
   Object.assign(u,{x,d,lane,t:t0,v:0,cr:mr(7,11)});k.visible=true}
 function tickX(dt){const ws=pathS();
-  for(const k of XCARS){const u=k.userData;if(!u.x){if(Math.random()<dt*.7)placeX(k);continue}
+  for(const k of XCARS){const u=k.userData;if(!u.x){if(!S.nocar&&Math.random()<dt*.7)placeX(k);continue}
     const x=u.x,pos=u.d*u.t;let lim=u.cr;
     if(!RT.xings.has(Math.round(x.s/3))||Math.abs(x.s-ws)>260){k.visible=false;u.x=null;continue}
     if((x.s-ws)*S.dir>-6&&pos<-x.stop+.5)lim=Math.min(lim,Math.max(0,(-x.stop-pos))*1.1); /* wait at the stop line */
@@ -354,7 +354,7 @@ function placeP(p,init){if(!RT)return;const u=p.userData,c=pathS(),ah=S.dir;let 
 /* ---------- HUD (same as the original app) ---------- */
 function marks(){document.querySelectorAll('[data-tod]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tod===S.tod));
   document.querySelectorAll('[data-sea]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sea===S.sea));
-  for(const [id,v] of [['bob',S.bob],['shd',S.shd],['back',S.back]]){$(id).setAttribute('aria-pressed',v);$(id).textContent=v?'켜짐':'꺼짐'}
+  for(const [id,v] of [['bob',S.bob],['shd',S.shd],['back',S.back],['nocar',!!S.nocar]]){$(id).setAttribute('aria-pressed',v);$(id).textContent=v?'켜짐':'꺼짐'}
   if(RT){const [a,b]=ends();$('tol').textContent=b+'까지';$('pa').textContent=a;$('pb').textContent=b;$('rlabel').textContent=a+' → '+b}}
 function show(){$('goal').textContent=S.goal;$('sp').textContent=S.sp.toFixed(1);$('spu').innerHTML='레벨<br>'+(S.sp*S.kpl).toFixed(1)+' km/h';$('kpl').textContent=S.kpl.toFixed(2);$('inc').textContent=S.inc%1?S.inc.toFixed(1):S.inc}
 const fmt=s=>{s=s|0;const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
@@ -374,7 +374,9 @@ $('rlabel').onclick=openPicker;$('swap').onclick=()=>{reverse();const [a,b]=ends
 document.querySelectorAll('[data-tod]').forEach(b=>b.onclick=()=>{S.tod=b.dataset.tod;save();applyLook();marks()});
 document.querySelectorAll('[data-sea]').forEach(b=>b.onclick=()=>{S.sea=b.dataset.sea;save();applyLook();marks()});
 $('view').onclick=e=>{e.stopPropagation();const p=$('panel');p.hidden=!p.hidden;$('view').setAttribute('aria-expanded',!p.hidden)};
-$('bob').onclick=()=>{S.bob=!S.bob;save();marks()};$('back').onclick=()=>{S.back=!S.back;save();marks()};
+$('bob').onclick=()=>{S.bob=!S.bob;save();marks()};
+/* car-free day: no cars on any road (people still walk) */
+$('nocar').onclick=()=>{S.nocar=!S.nocar;save();marks();if(S.nocar){CARS.forEach(k=>{k.visible=false;k.userData.s=null});XCARS.forEach(k=>{k.visible=false;k.userData.x=null})}};$('back').onclick=()=>{S.back=!S.back;save();marks()};
 $('shd').onclick=()=>{S.shd=!S.shd;R.shadowMap.enabled=S.shd;sun.castShadow=S.shd;for(const k in MT)MT[k].needsUpdate=true;save();marks()};
 let wl=null,wlWarned=false;
 async function lock(){try{if(navigator.wakeLock){wl=await navigator.wakeLock.request('screen');return}}catch(e){}
@@ -513,7 +515,7 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
   cam.position.set(hx+Math.cos(yaw)*bx,1.65+camH+by,hz-Math.sin(yaw)*bx);cam.rotation.set(Math.atan(g)*.45-.03,yaw,0);
   const cp=cam.position;
   if(ground)ground.position.set(Math.round(cp.x/100)*100,0,Math.round(cp.z/100)*100);
-  for(const k of CARS){const u=k.userData;if(!k.visible||u.s==null){if(Math.random()<dt*1.5)placeCar(k);continue}
+  for(const k of CARS){const u=k.userData;if(!k.visible||u.s==null){if(!S.nocar&&Math.random()<dt*1.5)placeCar(k);continue}
     {const sp=Math.abs(u.v),tg=carTarget(k,u,s);u.v=u.dir*Math.max(0,sp+Math.max(-9*dt,Math.min(3*dt,tg-sp)))}
     u.s+=u.v*dt;const i=Math.floor(u.s/STEP);if(u.s<2||u.s>RT.len-2||Math.abs(u.s-s)>320){placeCar(k);continue}
     const l=laneOK(i,u);if(!l){k.visible=false;u.s=null;continue}u.lat+=(l.lat-u.lat)*Math.min(1,dt*2);
