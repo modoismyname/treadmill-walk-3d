@@ -357,29 +357,32 @@ function drawMini(){const r=MM.getBoundingClientRect(),dp=Math.min(2,devicePixel
   const g=MX;g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);if(!RT)return;
   let cx,cz,k;const me=mmPos||{x:0,z:0},hx=-Math.sin(yaw||0),hz=-Math.cos(yaw||0);
   /* heading-up: rotate the plan so the walking direction points to the top */
-  const phi=-PI/2-Math.atan2(hz,hx),co=Math.cos(phi),si=Math.sin(phi);
-  if(S.mini==='all'){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<RT.N;i+=5){const p=RT.F[i];x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z)}
-    cx=(x0+x1)/2;cz=(z0+z1)/2;let rad=40;for(let i=0;i<RT.N;i+=5){const p=RT.F[i];rad=Math.max(rad,Math.hypot(p.x-cx,p.z-cz))}k=Math.min(W,H)*.42/rad}
+  /* near: heading-up; whole route: north-up, so the line does not spin while you turn */
+  const ALL=S.mini==='all',phi=ALL?0:-PI/2-Math.atan2(hz,hx),co=Math.cos(phi),si=Math.sin(phi);
+  if(ALL){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<RT.N;i+=3){const p=RT.F[i];x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z)}
+    const L=RT.F[RT.N-1];x0=Math.min(x0,L.x);x1=Math.max(x1,L.x);z0=Math.min(z0,L.z);z1=Math.max(z1,L.z);
+    /* room for station names (sides, top) and the mode tag (bottom) */
+    const px=46*dp,pt=34*dp,pb=34*dp;cx=(x0+x1)/2;k=Math.min((W-2*px)/Math.max(40,x1-x0),(H-pt-pb)/Math.max(40,z1-z0));cz=(z0+z1)/2-(pt-pb)/2/k}
   else{k=Math.min(W,H)/2/200;cx=me.x+hx*200*.3;cz=me.z+hz*200*.3}
   const rx=(x,z)=>{const dx=(x-cx)*k,dz=(z-cz)*k;return[W/2+dx*co-dz*si,H/2+dx*si+dz*co]};
   const X=x=>x,Y=z=>z;const vr=Math.hypot(W,H)/2/k,vx0=cx-vr,vx1=cx+vr,vz0=cz-vr,vz1=cz+vr;
   const vis=it=>it.x1>=vx0&&it.x0<=vx1&&it.z1>=vz0&&it.z0<=vz1;
   const poly=pts=>{g.beginPath();pts.forEach((p,i)=>{const q=rx(p[0],p[1]);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});g.closePath()};
   const line=pts=>{g.beginPath();pts.forEach((p,i)=>{const q=rx(p[0],p[1]);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])})};
-  const tiles=[...RT.tiles.values()].filter(t=>t.mm);
+  const tiles=ALL?[]:[...RT.tiles.values()].filter(t=>t.mm);
   g.fillStyle='rgba(70,130,170,.75)';for(const t of tiles)for(const it of t.mm.w)if(vis(it)){poly(it.p);g.fill()}
   g.lineCap='round';g.lineJoin='round';
   for(const t of tiles)for(const it of t.mm.r)if(vis(it)){g.strokeStyle=it.w>=9?'rgba(235,235,225,.55)':it.w<3?'rgba(235,235,225,.22)':'rgba(235,235,225,.36)';g.lineWidth=Math.max(1*dp,it.w*k);line(it.p);g.stroke()}
   g.fillStyle='rgba(170,181,183,.55)';for(const t of tiles)for(const it of t.mm.b)if(vis(it)){poly(it.p);g.fill()}
   // route: whole line, walked part brighter
   const pts=[];for(let i=0;i<RT.N;i+=2)pts.push([RT.F[i].x,RT.F[i].z]);pts.push([RT.F[RT.N-1].x,RT.F[RT.N-1].z]);
-  g.lineWidth=Math.max(3*dp,4*k);g.strokeStyle='rgba(255,207,58,.9)';line(pts);g.stroke();
+  g.lineWidth=ALL?3.5*dp:Math.max(3*dp,4*k);g.strokeStyle='rgba(255,207,58,.9)';line(pts);g.stroke();
   const u=pathS(),done=[];for(let i=0;i<RT.N;i+=2){const s=RT.F[i].s;if(S.dir>0?s<=u:s>=u)done.push([RT.F[i].x,RT.F[i].z])}
   if(done.length>1){g.strokeStyle='rgba(255,255,255,.95)';line(done);g.stroke()}
   for(const [i,lab] of [[0,RT.saved.a.n],[RT.N-1,RT.saved.b.n]]){const p=RT.F[i],q=rx(p.x,p.z);g.fillStyle='#fff';g.strokeStyle='#0b1214';g.lineWidth=2*dp;g.beginPath();g.arc(q[0],q[1],5*dp,0,7);g.fill();g.stroke();
-    g.font=`600 ${12*dp}px "IBM Plex Sans KR",system-ui`;g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.7)';g.lineWidth=3*dp;g.textAlign='center';g.strokeText(lab,q[0],q[1]-9*dp);g.fillText(lab,q[0],q[1]-9*dp)}
+    g.font=`600 ${12*dp}px "IBM Plex Sans KR",system-ui`;g.fillStyle='#fff';g.strokeStyle='rgba(0,0,0,.7)';g.lineWidth=3*dp;g.textAlign='center';const tw=g.measureText(lab).width/2+4*dp,lx=Math.min(W-tw,Math.max(tw,q[0])),ly=Math.max(15*dp,q[1]-9*dp);g.strokeText(lab,lx,ly);g.fillText(lab,lx,ly)}
   // me: dot + heading wedge
-  const [mx,mz]=rx(me.x,me.z),a=-PI/2;
+  const [mx,mz]=rx(me.x,me.z),a=Math.atan2(hx*si+hz*co,hx*co-hz*si);
   g.fillStyle='rgba(255,207,58,.35)';g.beginPath();g.moveTo(mx,mz);g.arc(mx,mz,26*dp,a-.5,a+.5);g.closePath();g.fill();
   g.fillStyle='#ffcf3a';g.strokeStyle='#0b1214';g.lineWidth=2.5*dp;g.beginPath();g.arc(mx,mz,7*dp,0,7);g.fill();g.stroke();
   // north arrow
