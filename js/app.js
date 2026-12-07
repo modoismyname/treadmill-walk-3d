@@ -118,7 +118,7 @@ function setupRoute(saved){teardown();
   for(let k=0;k<2;k++)for(let i=1;i<dense.length-1;i++){dense[i]=[(dense[i-1][0]+2*dense[i][0]+dense[i+1][0])/4,(dense[i-1][1]+2*dense[i][1]+dense[i+1][1])/4]}
   const F=frameOf(dense),N=F.length,len=F[N-1].s;
   RT={saved,F,N,len,w:new Float32Array(N),one:new Int8Array(N),rc:new Float32Array(N),cr:new Uint8Array(N),br:new Uint8Array(N),plR:new Float32Array(N),pwR:new Float32Array(N),pdR:new Int8Array(N),plL:new Float32Array(N),pwL:new Float32Array(N),pdL:new Int8Array(N),side:new Int8Array(N),comp:new Uint8Array(N),o:new Float32Array(N),ready:new Uint8Array(N),
-    tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),xings:new Map(),fw:new Float32Array(N),frc:new Float32Array(N),fone:new Int8Array(N),loadingN:0,builtN:0};
+    tileOf:new Array(N),tiles:new Map(),chunks:new Map(),c50:new Set(),c100:new Set(),roadIdx:new Map(),xings:new Map(),nameIdx:new Map(),signs:new Map(),fw:new Float32Array(N),frc:new Float32Array(N),fone:new Int8Array(N),loadingN:0,builtN:0};
   // corridor cells & tile plan
   for(let i=0;i<N;i+=4){const p=F[i];
     for(let a=-7;a<=7;a++)for(let b=-7;b<=7;b++){if(a*a+b*b>49)continue;RT.c50.add((Math.floor(p.x/50)+a)+','+(Math.floor(p.z/50)+b))}
@@ -133,7 +133,7 @@ function setupRoute(saved){teardown();
   people.forEach(p=>{p.visible=true;placeP(p,true)});CARS.forEach(k=>k.visible=false);XCARS.forEach(k=>{k.visible=false;k.userData.x=null});
   READY=false;$('go').disabled=true;loadStatus(true);
   window.TW={S,RT}}
-function teardown(){if(!RT)return;for(const t of RT.tiles.values())dropGroup(t.group);for(const c of RT.chunks.values())dropGroup(c);RT=null}
+function teardown(){if(!RT)return;clearSigns();for(const t of RT.tiles.values())dropGroup(t.group);for(const c of RT.chunks.values())dropGroup(c);RT=null}
 const ends=()=>{const s=RT.saved;return S.dir>0?[s.a.n,s.b.n]:[s.b.n,s.a.n]};
 const pathS=()=>RT?(S.dir>0?S.pos:RT.len-S.pos):0;
 
@@ -194,6 +194,11 @@ async function buildTile(t,layers){
       if(L.bridge&&big){const F=frameOf(pts),o=w/2+4.05,tot=F[F.length-1].s;for(let s=0;s<tot;s+=2.4){const a=atF(F,s),b=atF(F,Math.min(s+2.4,tot));
         add(U.box,'metal',a.x+a.nx*o,.7+SWH,a.z+a.nz*o,{s:[.08,1.1,.08]});boxAlong('metal',a.x+a.nx*o,a.z+a.nz*o,b.x+b.nx*o,b.z+b.nz*o,1.25+SWH,.08,.08)}}
       if(++n%20===0)await slice()}}
+  /* road names (for the direction signs before intersections) */
+  const NL=layers.transportation_name;if(NL){const P=tp(t,NL);for(const f of NL.features){if(f.type!==2)continue;const nm=f.props['name:ko']||f.props.name;if(!nm)continue;
+    for(const part of f.parts){const pts=part.map(p=>P(p[0],p[1]));if(!pts.some(p=>inC(RT.c100,100,p[0],p[1])))continue;
+      for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],name:nm,c:f.props.class};
+        for(let u=Math.floor(Math.min(a[0],b[0])/25);u<=Math.floor(Math.max(a[0],b[0])/25);u++)for(let v=Math.floor(Math.min(a[1],b[1])/25);v<=Math.floor(Math.max(a[1],b[1])/25);v++){const k=u+','+v;let arr=RT.nameIdx.get(k);if(!arr)RT.nameIdx.set(k,arr=[]);arr.push(seg)}}}}}
   const BL=layers.building;if(BL){const P=tp(t,BL);let k=0;
     for(const f of BL.features){if(f.type!==3)continue;const pr=f.props;if(pr.hide_3d||(pr.render_min_height||0)>2)continue;
       for(const g of mvtPolygons(f.parts)){const ring=g[0].map(p=>P(p[0],p[1]));if(ring.length>3&&Math.hypot(ring[0][0]-ring[ring.length-1][0],ring[0][1]-ring[ring.length-1][1])<.01)ring.pop();
@@ -356,7 +361,7 @@ document.querySelectorAll('[data-d]').forEach(b=>{const [k,v]=b.dataset.d.split(
   ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,stopRep));
   b.addEventListener('click',e=>{if(e.detail===0)f()})});
 let yaw=null,camO=null,camH=.25;
-function reverse(){if(!RT)return;S.dir=-S.dir;S.pos=Math.max(0,RT.len-S.pos);yaw=null;save();marks();stats();people.forEach(p=>placeP(p,true))}
+function reverse(){if(!RT)return;clearSigns();S.dir=-S.dir;S.pos=Math.max(0,RT.len-S.pos);yaw=null;save();marks();stats();people.forEach(p=>placeP(p,true))}
 $('rlabel').onclick=openPicker;$('swap').onclick=()=>{reverse();const [a,b]=ends();toast(a+'에서 '+b+' 쪽으로 걸어요',3000)};
 document.querySelectorAll('[data-tod]').forEach(b=>b.onclick=()=>{S.tod=b.dataset.tod;save();applyLook();marks()});
 document.querySelectorAll('[data-sea]').forEach(b=>b.onclick=()=>{S.sea=b.dataset.sea;save();applyLook();marks()});
@@ -430,6 +435,49 @@ function drawMini(){const r=MM.getBoundingClientRect(),dp=Math.min(2,devicePixel
 function miniLabel(){$('minil').textContent=S.mini==='all'?'전체 경로':'주변 400m'}
 $('minibox').onclick=e=>{e.stopPropagation();S.mini=S.mini==='all'?'near':'all';save();miniLabel();drawMini()};
 
+/* ---------- direction signs before intersections (blue overhead sign: ← left road · ↑ road ahead · right road →) ---------- */
+const SIGNROAD=/^(trunk|primary|secondary|tertiary)$/;
+function nameNear(x,z,dx,dz,maxD){let best=null,bd=maxD;const cx=Math.floor(x/25),cz=Math.floor(z/25),seen=new Set();
+  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const arr=RT.nameIdx.get((cx+a)+','+(cz+b));if(!arr)continue;for(const s of arr){if(seen.has(s))continue;seen.add(s);
+    const l=Math.hypot(s.bx-s.ax,s.bz-s.az)||1;if(Math.abs(((s.bx-s.ax)*dx+(s.bz-s.az)*dz)/l)<.75)continue;const d=segDist(x,z,s);if(d<bd){bd=d;best=s.name}}}return best}
+function signTexture(L,S0,Rn){const cv=document.createElement('canvas');cv.width=1024;cv.height=384;const g=cv.getContext('2d');if(!g.roundRect)g.roundRect=function(x,y,w,h){this.rect(x,y,w,h)};
+  g.fillStyle='#0b4ea2';g.beginPath();g.roundRect(6,6,1012,372,26);g.fill();g.strokeStyle='#fff';g.lineWidth=8;g.beginPath();g.roundRect(22,22,980,340,18);g.stroke();
+  const arrow=(x,y,ang)=>{g.save();g.translate(x,y);g.rotate(ang);g.fillStyle='#fff';g.beginPath();g.moveTo(0,-62);g.lineTo(46,-12);g.lineTo(16,-12);g.lineTo(16,58);g.lineTo(-16,58);g.lineTo(-16,-12);g.lineTo(-46,-12);g.closePath();g.fill();g.restore()};
+  const fit=(txt,x,y,maxW,align)=>{let fs=88;g.font=`800 ${fs}px "Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`;while(g.measureText(txt).width>maxW&&fs>30){fs-=4;g.font=`800 ${fs}px "Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif`}
+    g.fillStyle='#fff';g.textAlign=align;g.textBaseline='middle';g.fillText(txt,x,y)};
+  /* three columns (left · ahead · right), arrow on top and the road name under it */
+  const cols=[[L,-PI/2],[S0,0],[Rn,PI/2]].filter(c=>c[0]),n=cols.length,cw=980/n;
+  cols.forEach(([txt,ang],k)=>{const x=22+cw*(k+.5);arrow(x,120,ang);fit(txt,x,280,cw-40,'center')});
+  const tx=new THREE.CanvasTexture(cv);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=ANI;return tx}
+const SIGN_POLE=new THREE.CylinderGeometry(.14,.16,1,10),SIGN_BACK=new THREE.MeshStandardMaterial({color:0x6b7177,roughness:.6,metalness:.3});
+function makeSign(sInt){const d=S.dir,s0=sInt-d*32;if(s0<5||s0>RT.len-5)return null;const i0=Math.min(RT.N-1,Math.round(s0/STEP)),ii=Math.min(RT.N-1,Math.round(sInt/STEP));
+  const latOf=i=>RT.w[i]?RT.rc[i]:RT.fw[i]?RT.frc[i]:null,mwOf=i=>RT.w[i]||RT.fw[i];const lat=latOf(ii),mw=mwOf(ii);if(lat==null)return null;
+  const a=atF(RT.F,sInt),cx=a.x+a.nx*lat,cz=a.z+a.nz*lat,fx=a.dx*d,fz=a.dz*d,rx=-fz,rz=fx;
+  /* which sides does a crossing road go to, and what are the names */
+  const side=sd=>{const px=cx+rx*sd*(mw/2+14),pz=cz+rz*sd*(mw/2+14);for(const g of segsNear(px,pz,1)){if(!SIGNROAD.test(g.c)&&g.c!=='minor')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;
+      if(Math.abs(((g.bx-g.ax)*fx+(g.bz-g.az)*fz)/gl)>.6)continue;if(segDist(px,pz,g)<g.w/2+3)return nameNear(px,pz,(g.bx-g.ax)/gl,(g.bz-g.az)/gl,14)||null}return undefined};
+  const L=side(-1),Rn=side(1),S0=nameNear(cx+fx*45,cz+fz*45,fx,fz,mw/2+8)||nameNear(cx-fx*20,cz-fz*20,fx,fz,mw/2+8);
+  if(!L&&!Rn)return null; /* no named road to point to: no sign */
+  const lat0=latOf(i0);if(lat0==null)return null;const w=walkPt(s0),o=w.o,toward=Math.sign(lat0-o)||1;
+  const poleLat=o+toward*1.9,panelLat=poleLat+toward*5.2; /* hang the panel over the lanes, clear of the street trees */
+  const px=w.a.x+w.a.nx*poleLat,pz=w.a.z+w.a.nz*poleLat,qx=w.a.x+w.a.nx*panelLat,qz=w.a.z+w.a.nz*panelLat,G=new THREE.Group(),ry=Math.atan2(-fx,-fz);
+  const pole=new THREE.Mesh(SIGN_POLE,MT.metal);pole.scale.y=7.1;pole.position.set(px,3.55,pz);pole.castShadow=true;G.add(pole);
+  const arm=new THREE.Mesh(U.box,MT.metal);const al=Math.hypot(qx-px,qz-pz)+2.4;arm.scale.set(.14,.14,al);arm.position.set((px+qx)/2,6.85,(pz+qz)/2);arm.rotation.y=Math.atan2(qx-px,qz-pz);G.add(arm);
+  const back=new THREE.Mesh(U.box,SIGN_BACK);back.scale.set(4.6,1.72,.08);back.position.set(qx,6.05,qz);back.rotation.y=ry;back.castShadow=true;G.add(back);
+  const face=new THREE.Mesh(U.plane,new THREE.MeshBasicMaterial({map:signTexture(L,S0,Rn),toneMapped:false,fog:true}));face.scale.set(4.6,1.72,1);
+  face.position.set(qx-fx*.05,6.05,qz-fz*.05);face.rotation.y=ry;G.add(face);scene.add(G);return G}
+function dropSign(G){if(!G)return;scene.remove(G);G.traverse(o=>{if(o.material&&o.material.map){o.material.map.dispose();o.material.dispose()}})}
+function clearSigns(){if(!RT)return;for(const v of RT.signs.values())dropSign(v.g);RT.signs.clear()}
+function scanSigns(){if(!RT)return;const u=pathS(),d=S.dir;
+  for(const [k,v] of RT.signs)if((v.s-u)*d<-60||(v.s-u)*d>520){dropSign(v.g);RT.signs.delete(k)}
+  for(let s=u+d*45;(s-u)*d<480;s+=d*3){if(s<40||s>RT.len-40)break;const i=Math.round(s/STEP);if(!RT.ready[i])continue;
+    const lat=RT.w[i]?RT.rc[i]:RT.fw[i]?RT.frc[i]:null,mw=RT.w[i]||RT.fw[i];if(lat==null||mw<6)continue;
+    const a=atF(RT.F,s),cx=a.x+a.nx*lat,cz=a.z+a.nz*lat;let hit=false;
+    for(const g of segsNear(cx,cz,1)){if(!SIGNROAD.test(g.c)||g.bridge)continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;if(Math.abs(((g.bx-g.ax)*a.dx+(g.bz-g.az)*a.dz)/gl)>.6)continue;if(segDist(cx,cz,g)<mw/2+1.5){hit=true;break}}
+    if(!hit)continue;const key=Math.round(s/60);if([...RT.signs.values()].some(v=>Math.abs(v.s-s)<70)){s+=d*30;continue}
+    RT.signs.set(key+':'+d,{s,g:makeSign(s)});s+=d*60}}
+let sgT=0;
+
 /* ---------- loop ---------- */
 let last=performance.now(),acc=0,sAcc=0,fAcc=0,fN=0,vs=0,ph=0;
 const sunTmp=new THREE.Vector3();cam.rotation.order='YXZ';
@@ -446,6 +494,7 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.1,(now-last)/1
   if(S.t<S.goal*60)S.done=false;else if(!S.done&&S.run){S.done=true;flash('목표 달성!',S.goal+'분 완주 · '+(S.d/1000).toFixed(2)+'km')}
   acc+=dt;if(acc>.25){acc=0;stats()}sAcc+=dt;if(sAcc>5){sAcc=0;if(S.run)save()}
   stT+=dt;if(stT>.4){stT=0;stream()}
+  sgT+=dt;if(sgT>1){sgT=0;scanSigns()}
   mmT+=dt;if(mmT>.15){mmT=0;drawMini()}
   fAcc+=dt;fN++;if(fAcc>3){const fps=fN/fAcc;fAcc=0;fN=0;if(fps<40&&dpr>1){dpr=Math.max(1,dpr-.25);size()}}
   const s=pathS(),a=atF(RT.F,s),want_o=oAt(s);if(camO===null)camO=want_o;camO+=Math.max(-1.2*dt,Math.min(1.2*dt,want_o-camO));
