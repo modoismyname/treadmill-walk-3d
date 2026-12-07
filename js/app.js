@@ -177,8 +177,8 @@ async function buildTile(t,layers){
     TL.features.forEach((f,fi)=>{if(f.type!==2)return;const pr=f.props,c=pr.class;if(!(c in RW)||pr.brunnel==='tunnel'||pr.indoor)return;
       const one=pr.oneway===1||pr.oneway===-1;let w=RW[c];if(one&&w>=9)w=w*.55;if(c==='path'&&pr.subclass==='pedestrian')w=6;
       f.parts.forEach((part,pi)=>{let pts=part.map(p=>P(p[0],p[1]));if(pts.length<2)return;if(pr.oneway===-1)pts.reverse();
-        if(!pts.some(p=>inC(RT.c100,100,p[0],p[1])))return;const rid=t.k+':'+fi+':'+pi,bridge=pr.brunnel==='bridge';LS.push({c,w,one,pts,rid,bridge:pr.brunnel==='bridge'});
-        if(VEH.has(c))for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],w,one,rid,c,bridge};
+        if(!pts.some(p=>inC(RT.c100,100,p[0],p[1])))return;const rid=t.k+':'+fi+':'+pi,bridge=pr.brunnel==='bridge',up=bridge||(+pr.layer||0)>0||pr.ramp===1||pr.ramp===true;LS.push({c,w,one,pts,rid,bridge:pr.brunnel==='bridge'});
+        if(VEH.has(c))for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],seg={ax:a[0],az:a[1],bx:b[0],bz:b[1],w,one,rid,c,bridge,up};
           const cx=Math.floor(Math.min(a[0],b[0])/25),cx2=Math.floor(Math.max(a[0],b[0])/25),cz=Math.floor(Math.min(a[1],b[1])/25),cz2=Math.floor(Math.max(a[1],b[1])/25);
           for(let u=cx;u<=cx2;u++)for(let v=cz;v<=cz2;v++){const k=u+','+v;let arr=RT.roadIdx.get(k);if(!arr){arr=[];RT.roadIdx.set(k,arr)}arr.push(seg)}}})});
     /* pass 2: draw */
@@ -233,7 +233,7 @@ function computeOffsets(){if(!RT)return;const F=RT.F,N=RT.N;let changed=false;
         for(const s of segsNear(qx,qz,2)){if(segDist(p.x,p.z,s)<best.w/2+.6)continue;m=Math.min(m,segDist(qx,qz,s)-s.w/2)}cl.push(m)}
       RT.side[i]=cl[0]>=cl[1]-.5?1:-1}else{RT.w[i]=0;RT.side[i]=0;
       /* the route follows its own footway: still note the road running beside it, so cars drive there */
-      let fb=null,fl=0,fdir=0,fd=1e9;for(const s of segsNear(p.x,p.z,1)){if(!(s.w>=5)||s.bridge||s.c==='motorway')continue;const sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dt=((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl;if(Math.abs(dt)<.85)continue;
+      let fb=null,fl=0,fdir=0,fd=1e9;for(const s of segsNear(p.x,p.z,1)){if(!(s.w>=5)||s.up||s.c==='motorway')continue;const sl=Math.hypot(s.bx-s.ax,s.bz-s.az)||1,dt=((s.bx-s.ax)*tx+(s.bz-s.az)*tz)/sl;if(Math.abs(dt)<.85)continue;
         const dx=s.bx-s.ax,dz=s.bz-s.az,l2=dx*dx+dz*dz||1,tt=((p.x-s.ax)*dx+(p.z-s.az)*dz)/l2;if(tt<0||tt>1)continue;const lat=(s.ax+dx*tt-p.x)*p.nx+(s.az+dz*tt-p.z)*p.nz,a=Math.abs(lat);
         if(a<s.w/2+1.2||a>s.w/2+12||a>=fd)continue;fd=a;fb=s;fl=lat;fdir=dt>0?1:-1}
       RT.fw[i]=fb?fb.w:0;RT.frc[i]=fl;RT.fone[i]=fb&&fb.one?fdir:0}
@@ -257,7 +257,7 @@ function buildChunk(k){const rt=RT,s0=k*CH,s1=Math.min(RT.len,s0+CH);
     const runs=[],cross=[];let cur=null,cc=null;
     /* pass 1: is the walkway over the asphalt of a road it crosses (not one running alongside)? */
     const SM=[];for(let s=s0;s<=s1+.01;s+=STEP){const ss=Math.min(s,RT.len),w=walkPt(ss),i=Math.min(RT.N-1,Math.round(ss/STEP));let ex=99;
-      if(!RT.br[i])for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;const e2=segDist(w.x,w.z,g)-g.w/2;if(Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl)>.87){if(e2<-.3)ex=Math.min(ex,e2);continue}ex=Math.min(ex,e2)}
+      if(!RT.br[i])for(const g of segsNear(w.x,w.z,1)){if(g.up||g.c==='motorway')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;const e2=segDist(w.x,w.z,g)-g.w/2;if(Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl)>.87){if(e2<-.3)ex=Math.min(ex,e2);continue}ex=Math.min(ex,e2)}
       SM.push({ss,w,i,ex,on:ex<1})}
     /* anywhere the walkway touches the asphalt of a road it crosses is a crosswalk; close gaps up to 6 m; a "crossing" longer than 90 m is really a road alongside */
     for(let a=0;a<SM.length;a++)if(!SM[a].on){let b=a;while(b<SM.length&&!SM[b].on)b++;if(a>0&&b<SM.length&&b-a<=2)for(let j=a;j<b;j++)SM[j].on=true;a=b}
@@ -310,7 +310,7 @@ function carTarget(k,u,s){const d=u.dir;let lim=u.cr;
 /* ---------- side-road cars: drive along the road the walker crosses, stop before the zebra until the walker is past ---------- */
 function onAnyRoad(x,z){for(const g of segsNear(x,z,1))if(!g.bridge&&segDist(x,z,g)<g.w/2+.5)return true;return false}
 function crossingAt(w,ss){let best=null,be=1e9;
-  for(const g of segsNear(w.x,w.z,1)){if(g.bridge||g.c==='motorway'||g.w<4)continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1,dot=Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl);if(dot>.87)continue;
+  for(const g of segsNear(w.x,w.z,1)){if(g.up||g.c==='motorway'||g.w<4)continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1,dot=Math.abs(((g.bx-g.ax)*w.a.dx+(g.bz-g.az)*w.a.dz)/gl);if(dot>.87)continue;
     const e=segDist(w.x,w.z,g)-g.w/2;if(e<1&&e<be){be=e;best={g,gl,dot}}}
   if(!best)return null;const {g,gl,dot}=best,fx=(g.bx-g.ax)/gl,fz=(g.bz-g.az)/gl,tt=(w.x-g.ax)*fx+(w.z-g.az)*fz,cx=g.ax+fx*tt,cz=g.az+fz*tt;
   let tmin=0,tmax=0;while(tmax<60&&onAnyRoad(cx+fx*(tmax+3),cz+fz*(tmax+3)))tmax+=3;while(tmin>-60&&onAnyRoad(cx+fx*(tmin-3),cz+fz*(tmin-3)))tmin-=3;
@@ -337,6 +337,7 @@ function tickX(dt){const ws=pathS();
 function placeCar(k){const u=k.userData,c=pathS();for(let tries=0;tries<10;tries++){const s=c+S.dir*mr(-60,260);if(s<5||s>RT.len-5)continue;const i=Math.floor(s/STEP);
     if(crAt(s-8)||crAt(s)||crAt(s+8))continue;
     const L=lanesAt(i);if(!L.length)continue;const l=L[Math.random()*L.length|0];
+    {let ok=true;for(let d=-30;d<=30&&ok;d+=6){const j=Math.floor((s+d)/STEP);if(j<0||j>=RT.N||!lanesAt(j).some(m=>m.dir===l.dir&&Math.abs(m.lat-l.lat)<1.6))ok=false}if(!ok)continue} /* no pop-in on short lane pieces */
     if(CARS.some(o=>o!==k&&o.visible&&o.userData.dir===l.dir&&Math.abs(o.userData.lat-l.lat)<1.6&&Math.abs(o.userData.s-s)<14))continue;
     u.lat=l.lat;u.dir=l.dir;u.s=s;u.cr=mr(8,14);u.v=l.dir*u.cr;k.visible=true;return}
   k.visible=false;u.s=null}
@@ -454,7 +455,7 @@ function makeSign(sInt){const d=S.dir,s0=sInt-d*32;if(s0<5||s0>RT.len-5)return n
   const latOf=i=>RT.w[i]?RT.rc[i]:RT.fw[i]?RT.frc[i]:null,mwOf=i=>RT.w[i]||RT.fw[i];const lat=latOf(ii),mw=mwOf(ii);if(lat==null)return null;
   const a=atF(RT.F,sInt),cx=a.x+a.nx*lat,cz=a.z+a.nz*lat,fx=a.dx*d,fz=a.dz*d,rx=-fz,rz=fx;
   /* which sides does a crossing road go to, and what are the names */
-  const side=sd=>{const px=cx+rx*sd*(mw/2+14),pz=cz+rz*sd*(mw/2+14);for(const g of segsNear(px,pz,1)){if(!SIGNROAD.test(g.c)&&g.c!=='minor')continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;
+  const side=sd=>{const px=cx+rx*sd*(mw/2+14),pz=cz+rz*sd*(mw/2+14);for(const g of segsNear(px,pz,1)){if((!SIGNROAD.test(g.c)&&g.c!=='minor')||g.up)continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;
       if(Math.abs(((g.bx-g.ax)*fx+(g.bz-g.az)*fz)/gl)>.6)continue;if(segDist(px,pz,g)<g.w/2+3)return nameNear(px,pz,(g.bx-g.ax)/gl,(g.bz-g.az)/gl,14)||null}return undefined};
   const L=side(-1),Rn=side(1),S0=nameNear(cx+fx*45,cz+fz*45,fx,fz,mw/2+8)||nameNear(cx-fx*20,cz-fz*20,fx,fz,mw/2+8);
   if(!L&&!Rn)return null; /* no named road to point to: no sign */
@@ -473,7 +474,7 @@ function scanSigns(){if(!RT)return;const u=pathS(),d=S.dir;
   for(let s=u+d*45;(s-u)*d<480;s+=d*3){if(s<40||s>RT.len-40)break;const i=Math.round(s/STEP);if(!RT.ready[i])continue;
     const lat=RT.w[i]?RT.rc[i]:RT.fw[i]?RT.frc[i]:null,mw=RT.w[i]||RT.fw[i];if(lat==null||mw<6)continue;
     const a=atF(RT.F,s),cx=a.x+a.nx*lat,cz=a.z+a.nz*lat;let hit=false;
-    for(const g of segsNear(cx,cz,1)){if(!SIGNROAD.test(g.c)||g.bridge)continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;if(Math.abs(((g.bx-g.ax)*a.dx+(g.bz-g.az)*a.dz)/gl)>.6)continue;if(segDist(cx,cz,g)<mw/2+1.5){hit=true;break}}
+    for(const g of segsNear(cx,cz,1)){if(!SIGNROAD.test(g.c)||g.up)continue;const gl=Math.hypot(g.bx-g.ax,g.bz-g.az)||1;if(Math.abs(((g.bx-g.ax)*a.dx+(g.bz-g.az)*a.dz)/gl)>.6)continue;if(segDist(cx,cz,g)<mw/2+1.5){hit=true;break}}
     if(!hit)continue;const key=Math.round(s/60);if([...RT.signs.values()].some(v=>Math.abs(v.s-s)<70)){s+=d*30;continue}
     RT.signs.set(key+':'+d,{s,g:makeSign(s)});s+=d*60}}
 let sgT=0;
